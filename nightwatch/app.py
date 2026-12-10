@@ -57,7 +57,11 @@ async def _apply(night, event):
 async def _drain(night):
     while night.next_seq in night.pending:
         event, waiters = night.pending.pop(night.next_seq)
-        status, body = await _apply(night, event)
+        try: status, body = await _apply(night, event)
+        except Exception:
+            # One bad event must not stall the night: answer with the default and move on.
+            status, body = 200, {**ack(), "decision":night.rules["default"]["decision"], "reason_codes":[night.rules["default"]["reason"]]} if "amount" in event else ack()
+            if "amount" in event: body["balance_after"] = night.balances.get(event.get("account_id"))
         night.responses[night.next_seq] = (status, body)
         night.next_seq += 1
         for future in waiters:

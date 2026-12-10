@@ -41,16 +41,15 @@ def _validate_compiled(rule):
         raise CompilationFailed()
     return rule
 
-def _validate_outcome(text, rule):
+def _outcome(text):
+    """Decision, reason, freeze and stop come from the rule's fixed wording, not from the model."""
     low = text.lower()
     choices = {"approve it":"APPROVE", "hold it":"HOLD", "decline it":"DECLINE"}
-    mentioned = [value for phrase, value in choices.items() if phrase in low]
-    if len(mentioned) != 1 or rule["then"]["decision"] != mentioned[0]: raise CompilationFailed()
+    decisions = [value for phrase, value in choices.items() if phrase in low]
     reasons = {"account takeover":"ACCOUNT_TAKEOVER", "mule activity":"MULE_ACTIVITY", "social engineering scam":"SOCIAL_ENGINEERING_SCAM", "card testing":"CARD_TESTING", "dormant reactivation":"DORMANT_REACTIVATION", "no fraud reason":"NONE"}
-    mentioned = [value for phrase, value in reasons.items() if phrase in low]
-    if len(mentioned) != 1 or rule["then"]["reason"] != mentioned[0]: raise CompilationFailed()
-    if rule["then"]["freeze"] != ("freeze the account" in low): raise CompilationFailed()
-    if rule["stop"] != ("check any further rules" in low): raise CompilationFailed()
+    named = [value for phrase, value in reasons.items() if phrase in low]
+    if len(decisions) != 1 or len(named) != 1: raise CompilationFailed()
+    return {"decision":decisions[0], "reason":named[0], "freeze":"freeze the account" in low}, "check any further rules" in low
 
 def _offline_patterns(text):
     """Small deterministic parser for common SIM-swap conditions."""
@@ -85,10 +84,20 @@ class RuleCompiler:
         if digest in self.cache: return self.cache[digest]
         try:
             async def one(item):
+                then, stop = _outcome(item["text"])
                 rule = _offline_patterns(item["text"])
-                if rule is None: rule = await self._gemini(item["text"])
-                rule = _validate_compiled(rule)
-                _validate_outcome(item["text"], rule)
+                if rule is None:
+                    # One retry (Gemini returns 503 under load, or a malformed condition) while time remains.
+                    deadline = asyncio.get_running_loop().time() + 7.2
+                    while True:
+                        try:
+                            rule = await self._gemini(item["text"], deadline - asyncio.get_running_loop().time())
+                            if not isinstance(rule, dict): raise CompilationFailed()
+                            rule = _validate_compiled({"when":rule.get("when"), "then":then, "stop":stop})
+                            break
+                        except CompilationFailed:
+                            if deadline - asyncio.get_running_loop().time() < 1.5: raise
+                rule = _validate_compiled({**rule, "then":then, "stop":stop})
                 return {"id":item["id"], **rule}
             items = [x for x in sorted(ruleset["rules"], key=lambda x: (x["priority"], x["id"])) if x["enabled"]]
             compiled = await asyncio.gather(*(one(x) for x in items))
@@ -98,7 +107,7 @@ class RuleCompiler:
         except (KeyError, TypeError, ValueError, CompilationFailed) as exc:
             raise CompilationFailed() from exc
 
-    async def _gemini(self, text):
+    async def _gemini(self, text, timeout=7.0):
         if not self.key: raise CompilationFailed()
         if self.client is None:
             from google import genai
@@ -116,7 +125,7 @@ class RuleCompiler:
                 config={"response_mime_type":"application/json", "temperature":0,
                         "max_output_tokens":1024,
                         # Thinking on takes ~16 s a rule; minimal ~4 s, inside the grader's 8 s.
-                        "thinking_config":{"thinking_level":"minimal"}}), timeout=7.0)
+                        "thinking_config":{"thinking_level":"minimal"}}), timeout=timeout)
             return json.loads(response.text)
         except Exception as exc:
             raise CompilationFailed() from exc

@@ -66,3 +66,23 @@ def test_invalid_does_not_advance():
     except BadEvent as exc: assert exc.code == "INVALID_FIELD"
     else: assert False
     assert state.next_seq == 2
+
+def test_crash_in_one_event_does_not_stall_the_night():
+    import asyncio, httpx
+    from nightwatch import engine
+    from nightwatch.app import app, sessions
+    DATA = __import__("json").loads((__import__("pathlib").Path(__file__).parent / "night0.json").read_text(encoding="utf-8"))
+    original = engine.Night.process
+    def boom(self, event):
+        if event["seq"] == 2: raise RuntimeError("forced")
+        return original(self, event)
+    async def run():
+        sessions.clear(); engine.Night.process = boom
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                for d in DATA["deliveries"][:3]:
+                    r = await client.post("/decide", json=d["event"])
+                    assert r.status_code == 200, r.text
+        finally:
+            engine.Night.process = original
+    asyncio.run(run())
