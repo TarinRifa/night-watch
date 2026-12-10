@@ -2,7 +2,7 @@ import unicodedata
 from collections import defaultdict
 from datetime import datetime
 
-from .features import fact
+from .features import KEYWORDS, fact
 from .validation import MONEY_IN, MONEY_OUT
 
 def same(a, b):
@@ -95,7 +95,7 @@ class Night:
         if self.balances[account] < amount: return self._money(event,"DECLINE",["INSUFFICIENT_FUNDS"],[],[],None)
         read = set()
         for rule in self.rules["rules"]: read |= leaves(rule["when"])
-        facts = {name:fact(name,event,self) for name in sorted(read) if not name.startswith("event.")}
+        facts = {name:fact(name,event,self) for name in sorted(read) if not name.startswith("event.") and name in KEYWORDS}
         matched = []
         reasons = []
         outcomes = []
@@ -110,6 +110,8 @@ class Night:
         else:
             decision = self.rules["default"]["decision"]
             reasons = [self.rules["default"]["reason"]]
+        # Organiser ruling (10 Dec): with several reason codes, NONE is left out.
+        if len(reasons) > 1: reasons = [r for r in reasons if r != "NONE"]
         if not reasons: reasons = ["NONE"]
         hour = datetime.fromisoformat(event["ts"]).strftime("%Y-%m-%dT%H")
         if decision == "HOLD":
