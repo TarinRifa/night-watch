@@ -38,6 +38,9 @@ def test_official_night0():
             event = DATA["deliveries"][5]["event"]
             duplicate = await client.post("/decide",json=event)
             assert duplicate.json()["decision"] == "HOLD"
+            retried = copy.deepcopy(event); retried["received_at"] = "2026-12-10T23:25:00+06:00"
+            again = await client.post("/decide",json=retried)
+            assert again.status_code == 200 and again.json() == duplicate.json()
             mismatch = copy.deepcopy(event); mismatch["amount"] = 1
             assert (await client.post("/decide",json=mismatch)).json() == {"error":"PAYLOAD_MISMATCH"}
     asyncio.run(run())

@@ -1,6 +1,6 @@
 # Night Watch RUET backend
 
-Python 3.12 FastAPI service for the RUET CSE Fest Night Watch preliminary. It exposes only `GET /health` and `POST /decide`. No frontend is needed.
+Python 3.12 FastAPI service for the RUET CSE Fest Night Watch preliminary. The graded API is `GET /health` and `POST /decide`. Opening the base URL (`/`, redirects to `/console/`) shows a small duty console: it replays a night file such as Night 0 against `/decide`, checks each answer against the expected one, and sends single raw events (including invalid ones) by hand. It is plain HTML and JavaScript in `frontend/` with no build step.
 
 ## Run locally
 
@@ -28,4 +28,4 @@ The supplied Night 0 fixture is in `tests/night0.json`. Tests cover its out-of-o
 
 ## Credits and contest guidance
 
-Framework and libraries: FastAPI, Uvicorn, HTTPX, pytest, and Google's `google-genai`. OpenAI Codex was used as an AI coding assistant. The official problem statement, rule language, and Night 0 fixture were supplied by the participant. The public [RUET AI Hackathon rulebook](https://csefest.ruet.ac.bd/media/documents/2026-12/968f6c68-e94f-43de-a58d-06efd47c7ff7.pdf) requires crediting libraries and AI assistants, regular commits to a new repository, and an unchanged deployed API after the deadline. Verify the separate `Night_Watch_Participant_Guidelines` with the organizers; it was not supplied with the three files available here.
+Framework and libraries: FastAPI, Uvicorn, HTTPX, pytest, and Google's `google-genai`. OpenAI Codex and Anthropic Claude (Claude Code) were used as AI coding assistants. The console uses the IBM Plex Sans and IBM Plex Mono fonts from Google Fonts. The official problem statement, rule language, and Night 0 fixture were supplied by the participant. The public [RUET AI Hackathon rulebook](https://csefest.ruet.ac.bd/media/documents/2026-12/968f6c68-e94f-43de-a58d-06efd47c7ff7.pdf) requires crediting libraries and AI assistants, regular commits to a new repository, and an unchanged deployed API after the deadline. Verify the separate `Night_Watch_Participant_Guidelines` with the organizers; it was not supplied with the three files available here.

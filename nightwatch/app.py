@@ -1,9 +1,11 @@
 import asyncio
 import json
 from collections import defaultdict
+from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from .compiler import RuleCompiler, CompilationFailed
 from .engine import Night, ack
@@ -21,7 +23,16 @@ def error(code):
     return answer({"error":code}, 409 if code in {"PAYLOAD_MISMATCH","STALE_SEQ"} else 422 if code == "COMPILATION_FAILED" else 400)
 
 def canonical(event):
+    # A retry of the same event may carry a new received_at; it is still the same payload.
+    event = {k: v for k, v in event.items() if k != "received_at"}
     return json.dumps(event, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+# Human-facing console only; the grader uses /health and /decide.
+app.mount("/console", StaticFiles(directory=Path(__file__).parent.parent / "frontend", html=True), name="console")
+
+@app.get("/", include_in_schema=False)
+async def home():
+    return RedirectResponse("/console/")
 
 @app.get("/health")
 async def health():
