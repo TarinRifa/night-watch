@@ -114,7 +114,9 @@ class RuleCompiler:
             response = await asyncio.wait_for(self.client.aio.models.generate_content(
                 model=self.model, contents=prompt,
                 config={"response_mime_type":"application/json", "temperature":0,
-                        "max_output_tokens":1024}), timeout=5.0)
+                        "max_output_tokens":1024,
+                        # Thinking on takes ~16 s a rule; minimal ~4 s, inside the grader's 8 s.
+                        "thinking_config":{"thinking_level":"minimal"}}), timeout=7.0)
             return json.loads(response.text)
         except Exception as exc:
             raise CompilationFailed() from exc

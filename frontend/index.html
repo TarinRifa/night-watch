@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Watch</title>
+<meta name="description" content="Replay a night of bank events against the Night Watch fraud rule engine and check every decision.">
+<meta name="theme-color" content="#0c1512">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  /* Overnight ledger: banker's green ground, paper text, ivory action, three decision inks. */
+  :root {
+    --ground: #0c1512;
+    --raised: #111d19;
+    --rule: #22332d;
+    --rule-strong: #34493f;
+    --paper: #e7ece6;
+    --quiet: #93a69c;
+    --ivory: #efe8d6;
+    --approve: #8dcfa8;
+    --hold: #e2b866;
+    --decline: #ee8a7c;
+    --serif: "Newsreader", Georgia, serif;
+    --sans: "Public Sans", system-ui, sans-serif;
+    --code: "JetBrains Mono", ui-monospace, monospace;
+    --edge: clamp(20px, 4vw, 56px);
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--ground); }
+  body { margin: 0; color: var(--paper); font: 15px/1.55 var(--sans); font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--ivory); outline-offset: 3px; border-radius: 2px; }
+  button, select, textarea, input { font: inherit; color: inherit; }
+  code { font: 13px var(--code); }
+
+  /* Masthead */
+  .masthead {
+    display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px 32px;
+    padding: 40px var(--edge) 28px;
+  }
+  h1 { font: 500 clamp(40px, 6vw, 68px)/1 var(--serif); letter-spacing: -0.015em; margin: 0; }
+  .lede { grid-column: 1; margin: 10px 0 0; color: var(--quiet); max-width: 56ch; font-size: 16px; }
+  .health { grid-column: 2; grid-row: 1 / span 2; align-self: end; display: flex; align-items: center; gap: 10px; color: var(--quiet); font-size: 14px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--quiet); }
+  .dot.ok { background: var(--approve); }
+  .dot.bad { background: var(--decline); }
+  @media (max-width: 640px) {
+    .masthead { grid-template-columns: 1fr; }
+    .health { grid-column: 1; grid-row: auto; align-self: start; }
+  }
+
+  /* Night strip: the night's clock, one tick per answered event */
+  .strip { padding: 0 var(--edge); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .axis { position: relative; height: 112px; }
+  .axis .hour { position: absolute; bottom: 10px; transform: translateX(-50%); color: var(--quiet); font-size: 12px; }
+  .axis .hour::before { content: ""; position: absolute; left: 50%; bottom: 22px; height: 8px; border-left: 1px solid var(--rule-strong); }
+  .axis .base { position: absolute; left: 0; right: 0; bottom: 40px; border-top: 1px solid var(--rule-strong); }
+  .tick { position: absolute; bottom: 40px; width: 2px; transform: translateX(-1px); background: var(--quiet); }
+  .tick.money { width: 3px; }
+  .tick.APPROVE { background: var(--approve); } .tick.HOLD { background: var(--hold); }
+  .tick.DECLINE { background: var(--decline); } .tick.ERR { background: var(--decline); opacity: .6; }
+  .tick span { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--quiet); white-space: nowrap; }
+  @media (prefers-reduced-motion: no-preference) {
+    .tick { animation: rise .4s cubic-bezier(.2,.7,.2,1) both; transform-origin: bottom; }
+    @keyframes rise { from { transform: translateX(-1px) scaleY(0); } }
+  }
+
+  /* Body: ledger on the left, single-event desk on the right, split by one rule */
+  .desk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
+  .ledger { padding: 28px var(--edge) 56px; min-width: 0; }
+  .send { padding: 28px var(--edge) 56px 32px; border-left: 1px solid var(--rule); }
+  @media (max-width: 980px) {
+    .desk { grid-template-columns: 1fr; }
+    .send { border-left: 0; border-top: 1px solid var(--rule); padding-left: var(--edge); }
+  }
+  h2 { font: 500 26px/1.2 var(--serif); margin: 0; }
+  .ledger-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px 24px; }
+  .ledger-head h2 { margin-right: auto; }
+  .actions { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+
+  .btn {
+    min-height: 40px; padding: 0 18px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 14px;
+    background: var(--ivory); color: #17201c; border: 1px solid var(--ivory);
+    transition: background-color .15s ease, transform .1s ease;
+  }
+  .btn:hover { background: #fff8e8; }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .6; cursor: progress; }
+  .link {
+    background: none; border: 0; padding: 0; cursor: pointer; color: var(--paper); font-size: 14px;
+    text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 4px;
+    transition: text-decoration-color .15s ease; min-height: 40px; display: inline-flex; align-items: center;
+  }
+  .link:hover { text-decoration-color: var(--paper); }
+  .check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--quiet); cursor: pointer; min-height: 40px; }
+  .check input { accent-color: var(--approve); width: 16px; height: 16px; }
+
+  .tally { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 24px 0 8px; padding: 16px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .tally div { display: flex; flex-direction: column; color: var(--quiet); font-size: 13px; }
+  .tally strong { font: 400 30px/1.15 var(--serif); color: var(--paper); }
+  .tally .good strong { color: var(--approve); }
+  .tally .bad.has strong { color: var(--decline); }
+  .tally .sid strong { font: 500 15px/2.2 var(--code); }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 500; font-size: 13px; color: var(--quiet); padding: 14px 12px 10px 0; border-bottom: 1px solid var(--rule-strong); }
+  th.num, td.num { text-align: right; }
+  td { padding: 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tr.event td { padding: 14px 12px 14px 0; }
+  tr.event { cursor: pointer; }
+  tr.event:hover td { background: var(--raised); }
+  .seq, .when { color: var(--quiet); }
+  .what b { font-weight: 500; }
+  .what small { display: block; color: var(--quiet); font-size: 13px; }
+  .decision { font-weight: 600; font-size: 13px; letter-spacing: .02em; }
+  .decision::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 8px; background: currentColor; vertical-align: 1px; }
+  .APPROVE { color: var(--approve); } .HOLD { color: var(--hold); } .DECLINE { color: var(--decline); }
+  .ACK { color: var(--quiet); } .ERR { color: var(--decline); }
+  .rules { display: block; color: var(--quiet); font-weight: 400; font-size: 12px; white-space: nowrap; }
+  .ok-mark { color: var(--approve); } .no-mark { color: var(--decline); }
+  .toggle { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; width: 100%; }
+  tr.detail td { padding: 0 0 20px; }
+  tr.detail[hidden] { display: none; }
+  .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .detail-grid h3 { font: 500 13px var(--sans); color: var(--quiet); margin: 0 0 6px; }
+  .diff { grid-column: 1 / -1; color: var(--decline); font: 13px var(--code); white-space: pre-wrap; }
+  pre { margin: 0; padding: 14px 16px; background: var(--raised); border-left: 2px solid var(--rule-strong); font: 12px/1.6 var(--code); color: #cfd8d2; overflow: auto; max-height: 340px; white-space: pre-wrap; word-break: break-word; }
+  .empty { padding: 48px 0; color: var(--quiet); max-width: 48ch; }
+  .empty p { margin: 0 0 4px; }
+  .empty p:first-child { font: 400 22px/1.3 var(--serif); color: var(--paper); }
+
+  @media (max-width: 720px) {
+    .col-when, .col-bal, .col-check { display: none; }
+    .detail-grid { grid-template-columns: 1fr; }
+  }
+
+  /* Single-event desk */
+  .send p { color: var(--quiet); margin: 8px 0 20px; font-size: 14px; }
+  .field { display: block; font-size: 13px; color: var(--quiet); margin: 0 0 6px; }
+  select, textarea { width: 100%; background: var(--raised); border: 1px solid var(--rule-strong); border-radius: 6px; }
+  select { min-height: 42px; padding: 0 12px; margin-bottom: 14px; }
+  textarea { font: 12px/1.6 var(--code); min-height: 260px; padding: 12px; resize: vertical; margin-bottom: 14px; }
+  .reply { margin-top: 18px; }
+  .reply-status { font-size: 14px; margin-bottom: 8px; color: var(--quiet); }
+  .reply-status strong { color: var(--paper); font-weight: 600; }
+
+  .accounts { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--rule); }
+  .accounts h3 { font: 500 20px var(--serif); margin: 0 0 10px; }
+  .acct { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+  .acct:last-child { border-bottom: 0; }
+  .acct span:first-child { color: var(--quiet); }
+  .frozen { color: var(--decline); font-weight: 600; font-size: 12px; margin-left: 10px; }
+</style>
+</head>
+<body>
+<header class="masthead">
+  <h1>Night Watch</h1>
+  <p class="lede">The fraud rule engine for a bank's overnight shift. Replay a night of events, watch each decision land on the clock, and check it against the expected answer.</p>
+  <div class="health" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="health">Checking the service</span></div>
+</header>
+
+<div class="strip" aria-label="Night timeline">
+  <div class="axis" id="axis"><div class="base"></div></div>
+</div>
+
+<main class="desk">
+  <section class="ledger" aria-labelledby="ledger-title">
+    <div class="ledger-head">
+      <h2 id="ledger-title">Night ledger</h2>
+      <div class="actions">
+        <label class="check"><input type="checkbox" id="fresh" checked> Use a new session ID</label>
+        <label class="link" tabindex="0" id="file-label">Load a night file<input type="file" id="file" accept=".json,application/json" hidden></label>
+        <button class="btn" id="run">Replay Night 0</button>
+      </div>
+    </div>
+
+    <div class="tally" id="tally" hidden>
+      <div><strong id="s-events">0</strong>events sent</div>
+      <div class="good"><strong id="s-pass">0</strong>match expected</div>
+      <div class="bad"><strong id="s-fail">0</strong>differ</div>
+      <div><strong id="s-ms">–</strong>slowest reply</div>
+      <div class="sid"><strong id="s-sid">–</strong>session</div>
+    </div>
+
+    <table>
+      <thead><tr>
+        <th scope="col">Seq</th><th scope="col" class="col-when">Time</th><th scope="col">Event</th>
+        <th scope="col">Decision</th><th scope="col" class="num">Amount</th><th scope="col" class="num col-bal">Balance after</th>
+        <th scope="col" class="col-check"><span class="visually-hidden">Matches expected</span></th>
+      </tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+    <div class="empty" id="empty">
+      <p>No night replayed yet.</p>
+      <p>Replay Night 0 to send its seven events, including the two that arrive out of order.</p>
+    </div>
+  </section>
+
+  <aside class="send" aria-labelledby="send-title">
+    <h2 id="send-title">Send one event</h2>
+    <p>Start from a template, edit the body, and send it exactly as typed. Templates use the session from your last replay.</p>
+    <label class="field" for="tpl">Template</label>
+    <select id="tpl"></select>
+    <label class="field" for="raw">Request body</label>
+    <textarea id="raw" spellcheck="false"></textarea>
+    <button class="btn" id="send">Send to /decide</button>
+    <div class="reply" id="reply" hidden aria-live="polite">
+      <div class="reply-status" id="send-status"></div>
+      <pre id="send-out"></pre>
+    </div>
+
+    <div class="accounts">
+      <h3>Accounts</h3>
+      <div id="accounts"><div class="acct"><span>Balances appear after a replay</span></div></div>
+    </div>
+  </aside>
+</main>
+
+<style>.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}</style>
+<script>
+const $ = (id) => document.getElementById(id);
+let night = null;       // loaded night file
+let lastSid = null;     // session id used by the last replay
+let lastEvents = {};    // seq -> event sent in the last replay
+const taka = (n) => n == null ? "" : "৳" + n.toLocaleString("en-IN");
+const dhakaTime = (ts) => (ts || "").slice(11, 16);
+const minutes = (ts) => Date.parse(ts) / 60000;
+
+async function checkHealth() {
+  const t0 = performance.now();
+  try {
+    const r = await fetch("/health", { cache: "no-store" });
+    const ok = r.ok && (await r.json()).status === "ok";
+    $("dot").className = "dot " + (ok ? "ok" : "bad");
+    $("health").textContent = ok ? `Service online, ${Math.round(performance.now() - t0)} ms` : `Health check returned ${r.status}`;
+  } catch {
+    $("dot").className = "dot bad"; $("health").textContent = "Service unreachable";
+  }
+}
+
+async function post(body) {
+  const t0 = performance.now();
+  const r = await fetch("/decide", { method: "POST", headers: { "content-type": "application/json" }, body });
+  const text = await r.text();
+  let json; try { json = JSON.parse(text); } catch { json = text; }
+  return { status: r.status, body: json, ms: Math.round(performance.now() - t0) };
+}
+
+// JSON with sorted keys, so object key order never counts as a difference.
+const canon = (v) => JSON.stringify(v, (k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
+
+// Same check as tests/test_night0.py: status equal, every expected key except explanation equal.
+function diff(expected, got) {
+  if (!expected) return [];
+  const out = [];
+  if (expected.status !== got.status) out.push(`status ${got.status}, expected ${expected.status}`);
+  for (const [k, v] of Object.entries(expected.body || {})) {
+    if (k === "explanation") continue;
+    const g = got.body && got.body[k];
+    if (canon(g) !== canon(v)) out.push(`${k}: got ${JSON.stringify(g)}, expected ${JSON.stringify(v)}`);
+  }
+  return out;
+}
+
+function describe(ev) {
+  if (ev.type === "TRANSFER") return `To ${ev.counterparty?.name ?? ev.counterparty?.account_id} by ${ev.rail}`;
+  if (ev.type === "LOGIN") return `${ev.success ? "Succeeded" : "Failed"} from ${ev.geo}`;
+  if (ev.type === "RULES_UPDATE") return `Ruleset ${ev.rules?.version}, ${ev.rules?.rules?.length} rules`;
+  if (ev.type === "SESSION_START") return `${ev.config?.accounts?.length} account, ${ev.config?.rules?.rules?.length} rule`;
+  if (ev.type === "ANALYST_VERDICT") return `${ev.verdict} on seq ${ev.ref_seq}`;
+  if (ev.customer?.id) return `Customer ${ev.customer.id}`;
+  return "";
+}
+
+// The night strip: hour marks from night_start to night_end, ticks placed by event time.
+let span = null;
+function drawAxis(config) {
+  const axis = $("axis"); axis.innerHTML = '<div class="base"></div>';
+  if (!config) return;
+  span = [minutes(config.night_start), minutes(config.night_end)];
+  const first = Math.ceil(span[0] / 60) * 60;
+  for (let m = first; m <= span[1]; m += 60) {
+    const h = document.createElement("div"); h.className = "hour";
+    h.style.left = ((m - span[0]) / (span[1] - span[0]) * 100) + "%";
+    h.textContent = new Date(m * 60000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dhaka" });
+    axis.append(h);
+  }
+}
+function addTick(ev, decision) {
+  if (!span || !ev.ts) return;
+  const t = document.createElement("div");
+  const money = ev.amount != null;
+  t.className = `tick ${decision}${money ? " money" : ""}`;
+  t.style.left = Math.min(100, Math.max(0, (minutes(ev.ts) - span[0]) / (span[1] - span[0]) * 100)) + "%";
+  t.style.height = money ? "52px" : "22px";
+  t.title = `#${ev.seq} ${ev.type} ${dhakaTime(ev.ts)}: ${decision}`;
+  if (money) { const s = document.createElement("span"); s.textContent = `#${ev.seq} ${decision}`; t.append(s); }
+  $("axis").append(t);
+}
+
+function renderRow(ev, expected, got) {
+  const problems = diff(expected, got);
+  const decision = got.status === 200 ? got.body.decision : "ERR";
+  const label = got.status === 200 ? decision : `${got.status} ${got.body?.error ?? ""}`;
+  const row = document.createElement("tr"); row.className = "event";
+  const detail = document.createElement("tr"); detail.className = "detail"; detail.hidden = true;
+  const cell = (cls, text) => { const td = document.createElement("td"); if (cls) td.className = cls; if (text != null) td.textContent = text; row.append(td); return td; };
+
+  const seq = cell("seq");
+  const btn = document.createElement("button"); btn.className = "toggle seq"; btn.textContent = ev.seq;
+  btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-label", `Seq ${ev.seq}, show request and response`);
+  seq.append(btn);
+  cell("when col-when", dhakaTime(ev.ts));
+  const what = cell("what"); const b = document.createElement("b"); b.textContent = ev.type;
+  const small = document.createElement("small"); small.textContent = describe(ev); what.append(b, small);
+  const dec = cell(""); const d = document.createElement("span"); d.className = `decision ${decision}`; d.textContent = label; dec.append(d);
+  if (got.body?.matched_rules?.length) { const r = document.createElement("span"); r.className = "rules"; r.textContent = got.body.matched_rules.join(", "); dec.append(r); }
+  cell("num", taka(ev.amount));
+  cell("num col-bal", got.body?.balance_after != null ? taka(got.body.balance_after) : "");
+  const mark = cell("col-check");
+  if (expected) { mark.className += problems.length ? " no-mark" : " ok-mark"; mark.textContent = problems.length ? "✗" : "✓"; mark.title = problems.length ? "Differs from expected" : "Matches expected"; }
+
+  const td = document.createElement("td"); td.colSpan = 7;
+  td.innerHTML = `<div class="detail-grid"><div><h3>Request</h3><pre></pre></div><div><h3>Response in ${got.ms} ms, status ${got.status}</h3><pre></pre></div></div>`;
+  const pres = td.querySelectorAll("pre");
+  pres[0].textContent = JSON.stringify(ev, null, 2);
+  pres[1].textContent = JSON.stringify(got.body, null, 2);
+  if (problems.length) { const x = document.createElement("div"); x.className = "diff"; x.textContent = problems.join("\n"); td.firstChild.append(x); }
+  detail.append(td);
+  const toggle = () => { detail.hidden = !detail.hidden; btn.setAttribute("aria-expanded", String(!detail.hidden)); };
+  row.onclick = (e) => { if (e.target !== btn) toggle(); };
+  btn.onclick = toggle;
+  return { rows: [row, detail], ok: !problems.length, decision };
+}
+
+function updateAccounts(config, frozen, balances) {
+  const box = $("accounts"); box.innerHTML = "";
+  for (const a of config.accounts) {
+    const row = document.createElement("div"); row.className = "acct";
+    const name = document.createElement("span"); name.textContent = `${a.account_id}, customer ${a.customer_id}`;
+    const bal = document.createElement("span"); bal.textContent = taka(balances[a.account_id] ?? a.balance);
+    if (frozen.has(a.account_id)) { const f = document.createElement("span"); f.className = "frozen"; f.textContent = "Frozen"; bal.append(f); }
+    row.append(name, bal); box.append(row);
+  }
+}
+
+async function replay() {
+  const btn = $("run"); btn.disabled = true;
+  $("log").innerHTML = ""; $("empty").hidden = true;
+  const deliveries = night.deliveries;
+  const config = deliveries[0].event.config;
+  drawAxis(config);
+  const sid = $("fresh").checked
+    ? `${deliveries[0].event.session_id}-${Math.random().toString(36).slice(2, 7)}`
+    : deliveries[0].event.session_id;
+  lastSid = sid; lastEvents = {};
+  let pass = 0, fail = 0, slowest = 0;
+  const frozen = new Set(), balances = {};
+  $("tally").hidden = false; $("s-sid").textContent = sid;
+  const show = (ev, expected, got) => {
+    const { rows, ok, decision } = renderRow(ev, expected, got);
+    $("log").append(...rows); addTick(ev, decision);
+    ok ? pass++ : fail++; slowest = Math.max(slowest, got.ms);
+    if (got.body?.balance_after != null) balances[ev.account_id] = got.body.balance_after;
+    for (const a of got.body?.actions ?? []) if (a.type === "FREEZE") frozen.add(a.account_id);
+    updateAccounts(config, frozen, balances);
+    $("s-events").textContent = pass + fail; $("s-pass").textContent = pass;
+    $("s-fail").textContent = fail; $("s-fail").parentElement.classList.toggle("has", fail > 0); $("s-ms").textContent = slowest + " ms";
+  };
+  const send = async (d) => {
+    const ev = { ...structuredClone(d.event), session_id: sid };
+    lastEvents[ev.seq] = ev;
+    return [ev, d, await post(JSON.stringify(ev))];
+  };
+
+  let waveNo = 0;
+  for (let i = 0; i < deliveries.length; i++) {
+    const d = deliveries[i];
+    if (d.wave !== "ooo") { const [ev, x, got] = await send(d); show(ev, x, got); continue; }
+    // Out-of-order wave: fire its events in the wave's order, 30 ms apart, without waiting.
+    const group = [];
+    while (i < deliveries.length && deliveries[i].wave === "ooo") group.push(deliveries[i++]);
+    i--;
+    const order = night.waves?.[waveNo++]?.order ?? group.map((g) => g.event.seq);
+    const inFlight = [];
+    for (const seq of order) {
+      inFlight.push(send(group.find((g) => g.event.seq === seq)));
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    const results = await Promise.all(inFlight);
+    results.sort((a, b) => a[0].seq - b[0].seq).forEach(([ev, x, got]) => show(ev, x, got));
+  }
+  btn.disabled = false;
+  fillTemplates();
+}
+
+// Templates for the single-event box, built from the loaded night so field shapes stay valid.
+function fillTemplates() {
+  const sid = lastSid ?? night.deliveries[0].event.session_id;
+  const money = night.deliveries.find((d) => d.event.amount != null)?.event;
+  const maxSeq = Math.max(0, ...Object.keys(lastEvents).map(Number));
+  const tpl = {
+    "Repeat the transfer: same stored answer": lastEvents[money?.seq] ?? { ...money, session_id: sid },
+    "Same seq, new amount: 409 PAYLOAD_MISMATCH": { ...money, session_id: sid, amount: (money?.amount ?? 1) + 1 },
+    "Next seq, another transfer: account takeover": { ...money, session_id: sid, seq: maxSeq + 1, amount: 1000 },
+    "Amount as true: 400 INVALID_FIELD": { ...money, session_id: sid, seq: maxSeq + 2, amount: true },
+    "No amount: 400 MISSING_FIELD": (({ amount, ...rest }) => ({ ...rest, session_id: sid, seq: maxSeq + 2 }))(money ?? {}),
+    "Unknown session: 400 UNKNOWN_SESSION": { ...money, session_id: "S-NOPE", seq: 2 },
+    "Unknown type: 400 UNKNOWN_TYPE": { ...money, session_id: sid, seq: maxSeq + 2, type: "TELEPORT" },
+    "Not JSON: 400 MALFORMED_JSON": "{ this is not json",
+    "JSON array: 400 MALFORMED_JSON": [],
+  };
+  const sel = $("tpl"); sel.innerHTML = "";
+  for (const name of Object.keys(tpl)) sel.append(new Option(name, name));
+  sel.onchange = () => { const v = tpl[sel.value]; $("raw").value = typeof v === "string" ? v : JSON.stringify(v, null, 2); };
+  sel.onchange();
+}
+
+$("send").onclick = async () => {
+  $("send").disabled = true;
+  try {
+    const got = await post($("raw").value);
+    $("send-status").innerHTML = `<strong>Status ${got.status}</strong> in ${got.ms} ms`;
+    $("send-out").textContent = JSON.stringify(got.body, null, 2);
+  } catch (e) {
+    $("send-status").textContent = "The request did not reach the service: " + e.message;
+    $("send-out").textContent = "";
+  }
+  $("reply").hidden = false;
+  $("send").disabled = false;
+};
+
+$("file-label").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
+$("file").onchange = async (e) => {
+  try {
+    night = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(night.deliveries)) throw new Error("it has no deliveries list");
+    $("run").textContent = `Replay ${night.night ?? "this night"}`;
+    lastSid = null; lastEvents = {}; fillTemplates(); drawAxis(night.deliveries[0]?.event?.config);
+  } catch (err) { alert("This file can't be replayed: " + err.message); }
+};
+$("run").onclick = replay;
+
+checkHealth(); setInterval(checkHealth, 15000);
+fetch("night0.json").then((r) => r.json()).then((d) => { night = d; fillTemplates(); drawAxis(d.deliveries[0].event.config); });
+</script>
+</body>
+</html>
