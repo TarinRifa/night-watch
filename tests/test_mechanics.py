@@ -86,3 +86,20 @@ def test_crash_in_one_event_does_not_stall_the_night():
         finally:
             engine.Night.process = original
     asyncio.run(run())
+
+def test_idle_nights_are_removed_and_busy_ones_kept():
+    import asyncio, httpx
+    from nightwatch import app as appmod
+    DATA = __import__("json").loads((__import__("pathlib").Path(__file__).parent / "night0.json").read_text(encoding="utf-8"))
+    async def run():
+        appmod.sessions.clear()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=appmod.app), base_url="http://test") as client:
+            first = DATA["deliveries"][0]["event"]
+            other = {**first, "session_id": "S-other"}
+            assert (await client.post("/decide", json=first)).status_code == 200
+            assert (await client.post("/decide", json=other)).status_code == 200
+            appmod.sessions[first["session_id"]].last_seen -= appmod.IDLE_SECONDS + 1
+            appmod.last_sweep[0] = 0
+            assert (await client.post("/decide", json={**DATA["deliveries"][1]["event"], "session_id": "S-other"})).status_code == 200
+            assert first["session_id"] not in appmod.sessions and "S-other" in appmod.sessions
+    asyncio.run(run())

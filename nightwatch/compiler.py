@@ -42,14 +42,16 @@ def _validate_compiled(rule):
     return rule
 
 def _outcome(text):
-    """Decision, reason, freeze and stop come from the rule's fixed wording, not from the model."""
-    low = text.lower()
-    choices = {"approve it":"APPROVE", "hold it":"HOLD", "decline it":"DECLINE"}
-    decisions = [value for phrase, value in choices.items() if phrase in low]
+    """Decision, reason, freeze and stop come from the rule's fixed outcome words (Rule Language 1.7), not the model.
+    The form around a word may vary ("decline it", "should be declined"), so match the word; quoted values are ignored."""
+    low = re.sub(r'"[^"]*"|\u201c[^\u201d]*\u201d', " ", text.lower())
+    words = {"APPROVE": r"\bapprov", "HOLD": r"\b(?:hold|held)\b", "DECLINE": r"\bdeclin"}
+    decisions = [d for d, pattern in words.items() if re.search(pattern, low)]
     reasons = {"account takeover":"ACCOUNT_TAKEOVER", "mule activity":"MULE_ACTIVITY", "social engineering scam":"SOCIAL_ENGINEERING_SCAM", "card testing":"CARD_TESTING", "dormant reactivation":"DORMANT_REACTIVATION", "no fraud reason":"NONE"}
     named = [value for phrase, value in reasons.items() if phrase in low]
-    if len(decisions) != 1 or len(named) != 1: raise CompilationFailed()
-    return {"decision":decisions[0], "reason":named[0], "freeze":"freeze the account" in low}, "check any further rules" in low
+    stop, go_on = "further rules" in low, "checking the rest" in low or "keep checking" in low
+    if len(decisions) != 1 or len(named) != 1 or stop == go_on: raise CompilationFailed()
+    return {"decision":decisions[0], "reason":named[0], "freeze":decisions[0] == "DECLINE" and bool(re.search(r"\bfreez", low))}, stop
 
 def _offline_patterns(text):
     """Small deterministic parser for common SIM-swap conditions."""

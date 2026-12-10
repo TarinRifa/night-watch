@@ -82,8 +82,21 @@ async def _gap(night):
     except asyncio.CancelledError:
         return
 
+IDLE_SECONDS = 30 * 60
+last_sweep = [0.0]
+
+def _sweep(now):
+    # Drop nights idle for 30+ minutes with nothing waiting; SESSION_END alone is not trusted (it can be lost).
+    if now - last_sweep[0] < 60: return
+    last_sweep[0] = now
+    for sid, night in list(sessions.items()):
+        if now - night.last_seen > IDLE_SECONDS and not night.pending and not night.lock.locked():
+            del sessions[sid]; start_locks.pop(sid, None)
+
 @app.post("/decide")
 async def decide(request: Request):
+    now = asyncio.get_running_loop().time()
+    _sweep(now)
     try:
         try: event = await request.json()
         except Exception: raise BadEvent("MALFORMED_JSON") from None
@@ -105,12 +118,14 @@ async def decide(request: Request):
             except CompilationFailed: rules, status, body = {"default":event["config"]["rules"]["default"],"rules":[]}, 422, {"error":"COMPILATION_FAILED"}
             night = Night(event["config"], rules)
             night.lock = asyncio.Lock()
+            night.last_seen = asyncio.get_running_loop().time()
             night.history.append(event)
             night.payloads[seq] = payload
             night.responses[seq] = (status, body)
             sessions[sid] = night
             return answer(body, status)
     night = sessions[sid]
+    night.last_seen = now
     async with night.lock:
         if seq in night.payloads:
             if night.payloads[seq] != payload: return error("PAYLOAD_MISMATCH")
