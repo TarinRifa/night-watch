@@ -5,30 +5,39 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Night Watch</title>
 <meta name="description" content="Replay a night of bank events against the Night Watch fraud rule engine and check every decision.">
-<meta name="theme-color" content="#0c1512">
+<meta name="theme-color" content="#f4faf6">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
 <style>
   /* Overnight ledger: banker's green ground, paper text, ivory action, three decision inks. */
   :root {
-    --ground: #0c1512;
-    --raised: #111d19;
-    --rule: #22332d;
-    --rule-strong: #34493f;
-    --paper: #e7ece6;
-    --quiet: #93a69c;
-    --ivory: #efe8d6;
-    --approve: #8dcfa8;
-    --hold: #e2b866;
-    --decline: #ee8a7c;
+    --ground: #f7fbf8;
+    --raised: rgba(255, 255, 255, .72);
+    --rule: #dbe6df;
+    --rule-strong: #bfd1c6;
+    --paper: #10261c;
+    --quiet: #52675c;
+    --ivory: #146c45;
+    --approve: #17804f;
+    --hold: #a46400;
+    --decline: #bf3b2c;
     --serif: "Newsreader", Georgia, serif;
     --sans: "Public Sans", system-ui, sans-serif;
     --code: "JetBrains Mono", ui-monospace, monospace;
     --edge: clamp(20px, 4vw, 56px);
   }
   * { box-sizing: border-box; }
-  html { background: var(--ground); }
+  html {
+    background:
+      radial-gradient(60vw 45vw at 0% 0%, rgba(126, 214, 165, .42), transparent 70%),
+      radial-gradient(50vw 40vw at 100% 4%, rgba(125, 196, 232, .34), transparent 70%),
+      radial-gradient(55vw 45vw at 92% 100%, rgba(246, 210, 120, .32), transparent 70%),
+      radial-gradient(45vw 40vw at 10% 95%, rgba(160, 226, 200, .28), transparent 70%),
+      var(--ground);
+    background-attachment: fixed;
+    min-height: 100%;
+  }
   body { margin: 0; color: var(--paper); font: 15px/1.55 var(--sans); font-variant-numeric: tabular-nums; }
   :focus-visible { outline: 2px solid var(--ivory); outline-offset: 3px; border-radius: 2px; }
   button, select, textarea, input { font: inherit; color: inherit; }
@@ -51,7 +60,7 @@
   }
 
   /* Night strip: the night's clock, one tick per answered event */
-  .strip { padding: 0 var(--edge); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+  .strip { padding: 0 var(--edge); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: rgba(255, 255, 255, .55); }
   .axis { position: relative; height: 112px; }
   .axis .hour { position: absolute; bottom: 10px; transform: translateX(-50%); color: var(--quiet); font-size: 12px; }
   .axis .hour::before { content: ""; position: absolute; left: 50%; bottom: 22px; height: 8px; border-left: 1px solid var(--rule-strong); }
@@ -81,10 +90,11 @@
 
   .btn {
     min-height: 40px; padding: 0 18px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 14px;
-    background: var(--ivory); color: #17201c; border: 1px solid var(--ivory);
+    background: var(--ivory); color: #fff; border: 1px solid var(--ivory);
+    box-shadow: 0 1px 2px rgba(16, 38, 28, .12);
     transition: background-color .15s ease, transform .1s ease;
   }
-  .btn:hover { background: #fff8e8; }
+  .btn:hover { background: #0f5a39; }
   .btn:active { transform: translateY(1px); }
   .btn:disabled { opacity: .6; cursor: progress; }
   .link {
@@ -109,7 +119,7 @@
   td { padding: 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
   tr.event td { padding: 14px 12px 14px 0; }
   tr.event { cursor: pointer; }
-  tr.event:hover td { background: var(--raised); }
+  tr.event:hover td { background: rgba(23, 128, 79, .06); }
   .seq, .when { color: var(--quiet); }
   .what b { font-weight: 500; }
   .what small { display: block; color: var(--quiet); font-size: 13px; }
@@ -125,7 +135,7 @@
   .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   .detail-grid h3 { font: 500 13px var(--sans); color: var(--quiet); margin: 0 0 6px; }
   .diff { grid-column: 1 / -1; color: var(--decline); font: 13px var(--code); white-space: pre-wrap; }
-  pre { margin: 0; padding: 14px 16px; background: var(--raised); border-left: 2px solid var(--rule-strong); font: 12px/1.6 var(--code); color: #cfd8d2; overflow: auto; max-height: 340px; white-space: pre-wrap; word-break: break-word; }
+  pre { margin: 0; padding: 14px 16px; background: var(--raised); border-left: 2px solid var(--rule-strong); font: 12px/1.6 var(--code); color: #1d3a2c; overflow: auto; max-height: 340px; white-space: pre-wrap; word-break: break-word; }
   .empty { padding: 48px 0; color: var(--quiet); max-width: 48ch; }
   .empty p { margin: 0 0 4px; }
   .empty p:first-child { font: 400 22px/1.3 var(--serif); color: var(--paper); }
