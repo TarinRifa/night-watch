@@ -74,12 +74,18 @@ def _offline_patterns(text):
         return {"when":{"all":[{"fact":"f.mins_since_sim_swap","op":"lte","value":int(swap.group(1))},{"fact":"counterparty.is_new","op":"eq","value":True},{"any":[{"fact":"event.amount","op":"gte","value":int(amount.group(1))},{"fact":f"f.out_count_{window}m","op":"gte","value":n}]}]},"then":{"decision":"DECLINE","reason":"ACCOUNT_TAKEOVER","freeze":True},"stop":True}
     return None
 
+HEDGE_AFTER = 2.5
+WARM_EVERY = 240
+WARM_TEXT = "If the amount is 10000 Taka or more, hold it for the analysts as a social engineering scam, and keep checking the rest."
+
 class RuleCompiler:
     def __init__(self):
         self.cache = {}
         self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.key = os.getenv("GEMINI_API_KEY")
         self.client = None
+        self.conditions = {}  # rule text -> compiled condition (successes only)
+        self.inflight = {}    # rule text -> compile task in progress
 
     async def compile(self, ruleset):
         digest = hashlib.sha256(json.dumps(ruleset, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -87,19 +93,7 @@ class RuleCompiler:
         try:
             async def one(item):
                 then, stop = _outcome(item["text"])
-                rule = _offline_patterns(item["text"])
-                if rule is None:
-                    # One retry (Gemini returns 503 under load, or a malformed condition) while time remains.
-                    deadline = asyncio.get_running_loop().time() + 7.2
-                    while True:
-                        try:
-                            rule = await self._gemini(item["text"], deadline - asyncio.get_running_loop().time())
-                            if not isinstance(rule, dict): raise CompilationFailed()
-                            rule = _validate_compiled({"when":rule.get("when"), "then":then, "stop":stop})
-                            break
-                        except CompilationFailed:
-                            if deadline - asyncio.get_running_loop().time() < 1.5: raise
-                rule = _validate_compiled({**rule, "then":then, "stop":stop})
+                rule = _validate_compiled({"when":await self._when(item["text"]), "then":then, "stop":stop})
                 return {"id":item["id"], **rule}
             items = [x for x in sorted(ruleset["rules"], key=lambda x: (x["priority"], x["id"])) if x["enabled"]]
             compiled = await asyncio.gather(*(one(x) for x in items))
@@ -108,6 +102,58 @@ class RuleCompiler:
             return result
         except (KeyError, TypeError, ValueError, CompilationFailed) as exc:
             raise CompilationFailed() from exc
+
+    async def _when(self, text):
+        """Condition for one rule text: cached per text, and one compile shared by every night asking at once."""
+        if text in self.conditions: return self.conditions[text]
+        offline = _offline_patterns(text)
+        if offline is not None: return offline["when"]
+        if text not in self.inflight:
+            self.inflight[text] = asyncio.create_task(self._compile_when(text))
+            self.inflight[text].add_done_callback(lambda _: self.inflight.pop(text, None))
+        when = await asyncio.shield(self.inflight[text])
+        self.conditions[text] = when
+        return when
+
+    async def _compile_when(self, text):
+        # Retry once (Gemini returns 503 under load, or a malformed condition) while time remains.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 7.2
+        while True:
+            try: return await self._hedged(text, deadline - loop.time())
+            except CompilationFailed:
+                if deadline - loop.time() < 1.5: raise
+
+    async def _hedged(self, text, timeout):
+        """Ask Gemini; if no answer after 2.5 s, ask again in parallel and take the first valid condition."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
+        tasks = [asyncio.create_task(self._gemini(text, timeout))]
+        try:
+            await asyncio.wait(tasks, timeout=min(HEDGE_AFTER, timeout))
+            if not tasks[0].done() and end - loop.time() > 1.0:
+                tasks.append(asyncio.create_task(self._gemini(text, end - loop.time())))
+            for next_done in asyncio.as_completed(tasks, timeout=max(0.01, end - loop.time())):
+                try:
+                    answer = await next_done
+                    if isinstance(answer, dict):
+                        _condition(answer.get("when"))
+                        return answer["when"]
+                except CompilationFailed:
+                    continue
+            raise CompilationFailed()
+        except (asyncio.TimeoutError, TimeoutError):
+            raise CompilationFailed() from None
+        finally:
+            for task in tasks: task.cancel()
+
+    async def keep_warm(self):
+        """Gemini answers in ~1 s while its copy of our long prompt is cached, ~5 s cold; keep it cached."""
+        while True:
+            if self.key:
+                try: await self._gemini(WARM_TEXT, 7.0)
+                except CompilationFailed: pass
+            await asyncio.sleep(WARM_EVERY)
 
     async def _gemini(self, text, timeout=7.0):
         if not self.key: raise CompilationFailed()

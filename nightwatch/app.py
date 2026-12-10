@@ -36,11 +36,7 @@ async def home():
 
 @app.on_event("startup")
 async def warm_up():
-    # The first Gemini call is ~5 s cold, ~1 s once the shared prompt is cached; pay it before the first night.
-    async def run():
-        try: await compiler._gemini("Hold any transfer of 10000 Taka or more for the analysts as a social engineering scam, and keep checking the rest.")
-        except Exception: pass
-    asyncio.create_task(run())
+    app.state.keep_warm = asyncio.create_task(compiler.keep_warm())
 
 @app.get("/health")
 async def health():
