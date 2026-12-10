@@ -44,7 +44,7 @@ def test_slow_call_gets_a_backup_request():
         assert time.time() - t < 1 and len(calls) == 2 and result["rules"][0]["when"] == WHEN
         assert c.used_keys == [0, 1], c.used_keys  # the backup goes to the second key's quota
     try: asyncio.run(run())
-    finally: comp.HEDGE_AFTER = 2.5
+    finally: comp.HEDGE_AFTER = 2.0
 
 def test_failed_call_is_retried_and_failures_are_not_cached():
     async def run():
@@ -68,3 +68,22 @@ def test_keep_warm_calls_gemini_repeatedly():
         assert len(calls) >= 4 and set(c.used_keys) == {0, 1}  # both keys stay warm
     try: asyncio.run(run())
     finally: comp.WARM_EVERY = 240
+
+def test_hung_calls_get_more_attempts_up_to_the_limit():
+    async def run():
+        comp.HEDGE_AFTER = 0.05
+        c = comp.RuleCompiler()
+        async def answer(text, n):
+            await asyncio.sleep(10 if n < 3 else 0.02); return {"when": WHEN}   # first two hang
+        calls = fake(c, answer)
+        t = time.time()
+        assert (await c.compile(ruleset(A)))["rules"][0]["when"] == WHEN
+        assert time.time() - t < 1 and len(calls) == 3 and c.used_keys == [0, 1, 0]
+        async def never(text, n):
+            await asyncio.sleep(10)
+        c2 = comp.RuleCompiler(); calls2 = fake(c2, never)
+        try: await c2._hedged(A, 0.5); assert False
+        except comp.CompilationFailed: pass
+        assert len(calls2) <= comp.MAX_ATTEMPTS
+    try: asyncio.run(run())
+    finally: comp.HEDGE_AFTER = 2.0

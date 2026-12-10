@@ -15,11 +15,60 @@ OPS = {"eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains_any", "i
 load_dotenv()
 HINTS = """Feature aliases: f.failed_25m and f.failed_logins_20m/30m/45m/60m count failed LOGINs for the same customer in that many minutes. f.out_cnt_60m and f.out_count_10m/15m/20m/25m/30m count prior outgoing payments from the same account. f.out_sum_15m/30m/60m/90m sum their amounts; f.out_sum_30m_inc includes the current outgoing payment. f.card_30m, f.card_cnt_5m, f.card_count_10m, f.card_txn_15m count prior card payments for the same card in the named window. f.cash_count_60m counts prior cash-outs by customer; f.cashouts_10m counts prior cash-outs by account. f.dev_fail_30m counts failed logins on the same device; f.dev_big_60m counts prior transfers and cash-outs of at least 10000 on the same device. f.devices_60m counts distinct login devices for the customer; f.dev_people_60m counts distinct people using the same device. f.agents_90m counts distinct cash-out agents on the same account, including current. f.cp_senders_30m, f.senders_15m, f.senders_to_cp_60m count distinct sender accounts to the same payee and include current; f.payers_60m counts only prior senders. f.small_card_10m counts prior card payments of at most 100. f.card_max_30m and f.card_max_120m are maxima; only 120m includes current. f.tr_max_60m is the largest prior transfer; f.cash_max_45m is the largest prior cash-out. f.out_new_sum_90m sums prior transfers to new payees. f.cust_amt_60m sums prior transfer amounts for the customer. f.bills_20m counts prior bill payments. f.mins_since_sim_swap, f.mins_since_reset, f.mins_since_device_change, f.mins_since_fail, f.mins_since_login, f.mins_since_out are whole minutes since the latest matching prior event. f.last_memo, f.last_out_memo, f.last_reset_method, f.new_device return the named field of the latest matching prior event. account.balance is spendable balance before a money-out event; txn.hour is the Dhaka hour; txn.geo_is_home compares geo with home_geo; txn.amount_pct_of_monthly_avg floors amount*100/max(1,avg_monthly_out). counterparty.is_new means first_seen null; counterparty.first_seen_days is calendar days; counterparty.confirmed_fraud is an analyst-confirmed payee; counterparty.mins_since_beneficiary_add is minutes since this customer last added this payee."""
 
+# Rule Language 1.7: how the desk words each part of a condition.
+CONVENTIONS = """How rule texts are worded (follow exactly):
+- "X or more"/"at least X" -> gte X. "X or less"/"no more than X" -> lte X. "more than X" -> gt X. "less than X" -> lt X.
+- "is not equal to"/"is something other than" -> neq. "is one of" -> in [..]. "is none of" -> not_in [..] (also for one element).
+- "it is not the case that ..." -> {"not": <the whole group it covers>}.
+- "is missing or null" -> {"fact": f, "op": "is_missing", "value": null}.
+- "contains any of these, ignoring case: "a", "b"" -> contains_any ["a", "b"] (keep the exact strings).
+- "one of an empty list of values, which is never true" -> in []. "none of an empty list" -> not_in [].
+  "all of an empty list of conditions are met, which is always true" -> {"all": []}. "any one of an empty list of conditions" -> {"any": []}.
+- "both A and B" / "all of these" / "three things: ..." -> all. "either A or B" / "any one of these" -> any. Keep the grouping as said.
+- Quoted values are exact strings with case kept: "Cash", "GROCERY", Bangla text too.
+- Enum words: "elderly customers" -> customer.segment eq "ELDERLY"; segments STUDENT, SALARIED, BUSINESS, ELDERLY, EXPAT_FAMILY, GENERAL.
+  "aged 60 or more" -> customer.age_band eq "60+" (a string); bands "18-25","26-35","36-45","46-59","60+". "sent by RTGS" -> rail eq "RTGS"
+  (NPSB, BEFTN, RTGS, INTERNAL). "online"/"at a point of sale" -> entry_mode "ONLINE"/"POS". Verdicts FRAUD/LEGIT.
+- Booleans are true/false, null is null. A value whose type is named keeps that type: "the number 1" -> 1 (number),
+  "the string "7000"" -> "7000" (string), even when the fact holds another type.
+- Numbers are whole, exactly as written.
+- A fact, feature or window the keyword table does not define (a risk score, "failed logins in the last 50 minutes"):
+  use fact "UNDEFINED" so it reads as missing. Never pick the nearest defined window.
+- The outcome (approve/hold/decline, reason, freeze, stop) may come first or last; it is not part of "when".
+Examples:
+"If the amount is 50000 Taka or more and the customer is aged 60 or more, ..." ->
+{"all":[{"fact":"event.amount","op":"gte","value":50000},{"fact":"event.customer.age_band","op":"eq","value":"60+"}]}
+"... when it is not the case that both the payee is new and the rail is something other than INTERNAL" ->
+{"not":{"all":[{"fact":"counterparty.is_new","op":"eq","value":true},{"fact":"event.rail","op":"neq","value":"INTERNAL"}]}}
+"... if whether the payee is new equals the number 1" -> {"fact":"counterparty.is_new","op":"eq","value":1}
+"""
+
 class CompilationFailed(Exception):
     pass
 
+def _check_windows(node, text):
+    """A windowed feature must name the window the text says: "failed logins in the 50 minutes before" has no
+    keyword, so it reads as missing (Rule Language 1.6 item 5); the model tends to round to the nearest window."""
+    if isinstance(node, dict):
+        if "fact" in node:
+            window = re.search(r"_(\d+)m(?:_inc)?$", str(node["fact"]))
+            if window and node["fact"].startswith("f.") and not re.search(rf"\b{window.group(1)}\s*min", text.lower()):
+                node["fact"] = "UNDEFINED"
+        for child in node.get("all", node.get("any", [])): _check_windows(child, text)
+        if "not" in node: _check_windows(node["not"], text)
+    return node
+
+def _parse(text):
+    """The model's JSON, even if wrapped in ```json fences or followed by extra text."""
+    try: return json.loads(text)
+    except (TypeError, ValueError):
+        start, end = (text or "").find("{"), (text or "").rfind("}")
+        if start < 0 or end <= start: raise
+        return json.loads(text[start:end + 1])
+
 def _condition(node, depth=0):
     if depth > 5 or not isinstance(node, dict): raise CompilationFailed()
+    if set(node) == {"fact", "op"} and node["op"] == "is_missing": node["value"] = None
     if set(node) == {"fact", "op", "value"}:
         if not isinstance(node["fact"], str) or node["op"] not in OPS: raise CompilationFailed()
         op, value = node["op"], node["value"]
@@ -74,7 +123,8 @@ def _offline_patterns(text):
         return {"when":{"all":[{"fact":"f.mins_since_sim_swap","op":"lte","value":int(swap.group(1))},{"fact":"counterparty.is_new","op":"eq","value":True},{"any":[{"fact":"event.amount","op":"gte","value":int(amount.group(1))},{"fact":f"f.out_count_{window}m","op":"gte","value":n}]}]},"then":{"decision":"DECLINE","reason":"ACCOUNT_TAKEOVER","freeze":True},"stop":True}
     return None
 
-HEDGE_AFTER = 2.5
+HEDGE_AFTER = 2.0
+MAX_ATTEMPTS = 4
 WARM_EVERY = 240
 WARM_TEXT = "If the amount is 10000 Taka or more, hold it for the analysts as a social engineering scam, and keep checking the rest."
 
@@ -118,36 +168,34 @@ class RuleCompiler:
         return when
 
     async def _compile_when(self, text):
-        # Retry once (Gemini returns 503 under load, or a malformed condition) while time remains.
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + 7.2
-        attempt = 0
-        while True:
-            try: return await self._hedged(text, deadline - loop.time(), first=attempt)
-            except CompilationFailed:
-                attempt += 1
-                if deadline - loop.time() < 1.5: raise
+        return _check_windows(await self._hedged(text, 7.2), text)
 
-    async def _hedged(self, text, timeout, first=0):
-        """Ask Gemini; if no answer after 2.5 s, ask again in parallel and take the first valid condition."""
+    async def _hedged(self, text, timeout):
+        """Ask Gemini, alternating keys. Start another attempt when one fails, or every HEDGE_AFTER seconds while
+        none has answered (Gemini sometimes hangs for 10 s+). First valid condition wins; at most MAX_ATTEMPTS calls."""
         loop = asyncio.get_running_loop()
         end = loop.time() + timeout
-        tasks = [asyncio.create_task(self._gemini(text, timeout, key=first))]
+        tasks, running = [], set()
+        def launch():
+            task = asyncio.create_task(self._gemini(text, end - loop.time(), key=len(tasks)))
+            tasks.append(task); running.add(task)
         try:
-            await asyncio.wait(tasks, timeout=min(HEDGE_AFTER, timeout))
-            if not tasks[0].done() and end - loop.time() > 1.0:
-                tasks.append(asyncio.create_task(self._gemini(text, end - loop.time(), key=first + 1)))
-            for next_done in asyncio.as_completed(tasks, timeout=max(0.01, end - loop.time())):
-                try:
-                    answer = await next_done
-                    if isinstance(answer, dict):
-                        _condition(answer.get("when"))
-                        return answer["when"]
-                except CompilationFailed:
-                    continue
+            launch()
+            while running:
+                done, _ = await asyncio.wait(running, timeout=max(0.0, min(HEDGE_AFTER, end - loop.time())),
+                                             return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    running.discard(task)
+                    try:
+                        answer = task.result()
+                        if isinstance(answer, dict):
+                            _condition(answer.get("when"))
+                            return answer["when"]
+                    except CompilationFailed:
+                        pass
+                if loop.time() >= end: break
+                if len(tasks) < MAX_ATTEMPTS and end - loop.time() > 1.0: launch()
             raise CompilationFailed()
-        except (asyncio.TimeoutError, TimeoutError):
-            raise CompilationFailed() from None
         finally:
             for task in tasks: task.cancel()
 
@@ -172,7 +220,7 @@ class RuleCompiler:
                   "(decision, reason, freeze), and stop. Preserve grouping, thresholds, value types, "
                   "and every clause. Unknown facts must use their best descriptive name and will be missing. "
                   "No extra conditions. Allowed facts: " + ", ".join(sorted(KEYWORDS)) +
-                  ". Allowed operators: " + ", ".join(sorted(OPS)) + ". Readable keyword guide: " + HINTS + ". Official keyword definitions: " + reference + ". Rule: " + text)
+                  ". Allowed operators: " + ", ".join(sorted(OPS)) + ". Readable keyword guide: " + HINTS + ". " + CONVENTIONS + " Official keyword definitions: " + reference + ". Rule: " + text)
         try:
             response = await asyncio.wait_for(client.aio.models.generate_content(
                 model=self.model, contents=prompt,
@@ -180,7 +228,7 @@ class RuleCompiler:
                         "max_output_tokens":1024,
                         # Thinking on takes ~16 s a rule; minimal ~4 s, inside the grader's 8 s.
                         "thinking_config":{"thinking_level":"minimal"}}), timeout=timeout)
-            return json.loads(response.text)
+            return _parse(response.text)
         except Exception as exc:
             print(f"gemini key {key % len(self.keys) + 1} failed: {type(exc).__name__}: {str(exc)[:160]}", flush=True)
             raise CompilationFailed() from exc

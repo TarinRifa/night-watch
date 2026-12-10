@@ -103,3 +103,79 @@ def test_idle_nights_are_removed_and_busy_ones_kept():
             assert (await client.post("/decide", json={**DATA["deliveries"][1]["event"], "session_id": "S-other"})).status_code == 200
             assert first["session_id"] not in appmod.sessions and "S-other" in appmod.sessions
     asyncio.run(run())
+
+def _night0():
+    return __import__("json").loads((__import__("pathlib").Path(__file__).parent / "night0.json").read_text(encoding="utf-8"))
+
+def test_nan_and_infinity_are_malformed_json():
+    import asyncio, httpx, json
+    from nightwatch.app import app, sessions
+    async def run():
+        sessions.clear()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            for token in ("NaN", "Infinity", "-Infinity"):
+                r = await client.post("/decide", content='{"session_id":"S","seq":' + token + '}')
+                assert (r.status_code, r.json()) == (400, {"error": "MALFORMED_JSON"}), token
+    asyncio.run(run())
+
+def test_gap_timer_restarts_when_the_night_moves_forward():
+    import asyncio, copy, httpx
+    from nightwatch.app import app, sessions
+    data = _night0()
+    async def run():
+        sessions.clear()
+        start = copy.deepcopy(data["deliveries"][0]["event"]); start["config"]["gap_timeout_ms"] = 300
+        login = data["deliveries"][1]["event"]
+        ev = lambda seq, m: {**login, "seq": seq, "ts": f"2026-12-10T22:4{m}:00+06:00"}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            await client.post("/decide", json=start)
+            t3 = asyncio.create_task(client.post("/decide", json=ev(3, 1)))   # waits for 2
+            t5 = asyncio.create_task(client.post("/decide", json=ev(5, 3)))   # waits for 4
+            await asyncio.sleep(0.2)
+            assert (await client.post("/decide", json=ev(2, 0))).status_code == 200   # night moves to 4
+            await asyncio.sleep(0.2)   # 0.4 s since 5 arrived, but only 0.2 s waiting for 4
+            r4 = await client.post("/decide", json=ev(4, 2))
+            assert r4.status_code == 200, r4.text   # 4 not given up early
+            assert (await t3).status_code == 200 and (await t5).status_code == 200
+    asyncio.run(run())
+
+def test_dropped_request_still_finishes_its_event():
+    import asyncio, copy, httpx
+    from nightwatch import app as appmod
+    data = _night0()
+    async def run():
+        appmod.sessions.clear()
+        original = appmod._apply
+        async def slow(night, event):
+            await asyncio.sleep(0.2); return await original(night, event)
+        appmod._apply = slow
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=appmod.app), base_url="http://test") as client:
+                await client.post("/decide", json=data["deliveries"][0]["event"])
+                login = data["deliveries"][1]["event"]
+                task = asyncio.create_task(client.post("/decide", json=login))
+                await asyncio.sleep(0.05); task.cancel()   # the caller hangs up mid-processing
+                await asyncio.sleep(0.3)
+                night = appmod.sessions[login["session_id"]]
+                assert night.next_seq == 3 and 2 in night.responses
+                r = await client.post("/decide", json=login)   # its retry gets the stored answer
+                assert r.status_code == 200 and r.json()["decision"] == "ACK"
+        finally:
+            appmod._apply = original
+    asyncio.run(run())
+
+def test_unexpected_error_still_answers_json():
+    import asyncio, httpx
+    from nightwatch import app as appmod
+    async def run():
+        original = appmod.validate
+        def broken(event, sessions): raise RuntimeError("boom")
+        appmod.validate = broken
+        try:
+            transport = httpx.ASGITransport(app=appmod.app, raise_app_exceptions=False)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                r = await client.post("/decide", json={"x": 1})
+                assert r.status_code == 500 and r.json() == {"error": "INTERNAL_ERROR"}
+        finally:
+            appmod.validate = original
+    asyncio.run(run())
