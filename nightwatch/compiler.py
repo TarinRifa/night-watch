@@ -76,7 +76,7 @@ def _offline_patterns(text):
 class RuleCompiler:
     def __init__(self):
         self.cache = {}
-        self.model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.key = os.getenv("GEMINI_API_KEY")
         self.client = None
 
@@ -114,7 +114,7 @@ class RuleCompiler:
             response = await asyncio.wait_for(self.client.aio.models.generate_content(
                 model=self.model, contents=prompt,
                 config={"response_mime_type":"application/json", "temperature":0,
-                        "response_json_schema":{"type":"object","properties":{"when":{"type":"object"},"then":{"type":"object","properties":{"decision":{"type":"string"},"reason":{"type":"string"},"freeze":{"type":"boolean"}},"required":["decision","reason","freeze"]},"stop":{"type":"boolean"}},"required":["when","then","stop"]}}), timeout=5.0)
+                        "max_output_tokens":1024}), timeout=5.0)
             return json.loads(response.text)
         except Exception as exc:
             raise CompilationFailed() from exc

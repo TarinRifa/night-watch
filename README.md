@@ -9,7 +9,7 @@ python3.12 -m venv .venv
 # activate the environment, then:
 pip install -r requirements-dev.txt
 export GEMINI_API_KEY='your-key-from-Google-AI-Studio'
-export GEMINI_MODEL='gemini-2.5-flash'
+export GEMINI_MODEL='gemini-3.5-flash-lite'
 uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1
 pytest -q
 ```
@@ -24,7 +24,7 @@ The Dockerfile runs one Uvicorn worker and honors the host's `PORT`. Import this
 
 `nightwatch.app` owns request handling, per-session locks, pending sequence slots, gap timers, and stored responses. `validation` checks request shape and account references before a sequence slot is taken. `engine` applies credits, debits, holds, analyst verdicts, freeze, and rule outcomes. `features` implements the published fact and feature table from processed sequence history. `compiler` caches a hash of each ruleset and compiles spoken rules using `google-genai` structured JSON; outputs are checked for tree shape, types, and outcome words before the deterministic engine evaluates them.
 
-The supplied Night 0 fixture is in `tests/night0.json`. Tests cover its out-of-order wave, duplicate and mismatch responses, gap timeout, hold capacity, internal transfer settlement, freeze, and selected feature semantics. No Gemini live call was made in the test run because no API key was supplied.
+The supplied Night 0 fixture is in `tests/night0.json`. Tests cover its out-of-order wave, duplicate and mismatch responses, gap timeout, hold capacity, internal transfer settlement, freeze, and selected feature semantics. A separate live check confirmed Gemini API access and compilation of a simple spoken rule with `gemini-3.5-flash-lite`; the automated tests do not require a key.
 
 ## Credits and contest guidance
 
