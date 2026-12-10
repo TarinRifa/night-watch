@@ -110,6 +110,8 @@ class Night:
         else:
             decision = self.rules["default"]["decision"]
             reasons = [self.rules["default"]["reason"]]
+        # Organiser ruling (10 Dec): with several reason codes, NONE is left out.
+        if len(reasons) > 1: reasons = [r for r in reasons if r != "NONE"]
         if not reasons: reasons = ["NONE"]
         hour = datetime.fromisoformat(event["ts"]).strftime("%Y-%m-%dT%H")
         if decision == "HOLD":

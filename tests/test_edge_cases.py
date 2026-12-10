@@ -60,6 +60,7 @@ def test_threshold_and_rule_combining():
     s.rules["rules"] = [rule("approve", AMOUNT_GTE_50, "APPROVE", reason="NONE"), rule("decline", AMOUNT_GTE_50, reason="MULE_ACTIVITY")]
     r = s.process(transfer(2, 50))                                                  # exactly at the threshold
     assert r["decision"] == "DECLINE" and r["matched_rules"] == ["approve", "decline"]
+    assert r["reason_codes"] == ["MULE_ACTIVITY"]                                   # NONE dropped beside other codes
     below = s.process(transfer(3, 49))
     assert below["decision"] == "APPROVE" and below["matched_rules"] == []
 
