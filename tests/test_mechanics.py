@@ -1,0 +1,68 @@
+import copy
+from datetime import datetime, timedelta, timezone
+
+from nightwatch.engine import Night, compare
+from nightwatch.features import fact
+from nightwatch.validation import BadEvent, validate
+
+BASE = datetime(2026, 12, 10, 22, 0, tzinfo=timezone(timedelta(hours=6)))
+
+def event(seq, typ, **fields):
+    stamp = (BASE + timedelta(minutes=seq)).isoformat(timespec="seconds")
+    return {"session_id":"test","seq":seq,"ts":stamp,"received_at":stamp,"type":typ,**fields}
+
+def night(decision="HOLD", capacity=1):
+    rules = {"default":{"decision":decision,"reason":"NONE"},"rules":[]}
+    config = {"hold_capacity_per_hour":capacity,"accounts":[{"account_id":"A-1","customer_id":"C-1","balance":100},{"account_id":"A-2","customer_id":"C-2","balance":0}]}
+    return Night(config,rules)
+
+def transfer(seq, amount=30):
+    return event(seq,"TRANSFER",account_id="A-1",amount=amount,rail="INTERNAL",counterparty={"account_id":"A-2","bank":"Byte City","name":"Other","first_seen":None},customer={"id":"C-1","segment":"GENERAL","age_band":"26-35","avg_monthly_out":50,"home_geo":"Dhaka","account_age_days":100,"last_active_days":1},geo="Dhaka",device_id="D")
+
+def test_hold_capacity_and_verdict():
+    state = night()
+    first = state.process(transfer(2))
+    assert first["decision"] == "HOLD" and first["balance_after"] == 70
+    assert state.balances["A-2"] == 0
+    second = state.process(transfer(3))
+    assert second["decision"] == "APPROVE" and second["reason_codes"] == ["HOLD_CAPACITY_EXCEEDED"]
+    assert state.balances == {"A-1":40,"A-2":30}
+    state.process(event(4,"ANALYST_VERDICT",ref_seq=2,verdict="LEGIT"))
+    assert state.balances == {"A-1":40,"A-2":60}
+    state.process(event(5,"ANALYST_VERDICT",ref_seq=2,verdict="FRAUD"))
+    assert state.balances == {"A-1":40,"A-2":60}
+    state.process(event(6,"ANALYST_VERDICT",ref_seq=3,verdict="FRAUD"))
+    assert "A-2" in state.fraud_payees
+
+def test_freeze_and_credit():
+    state = night("APPROVE")
+    state.rules["rules"] = [{"id":"freeze","when":{"fact":"event.amount","op":"gte","value":20},"then":{"decision":"DECLINE","reason":"ACCOUNT_TAKEOVER","freeze":True},"stop":True}]
+    first = state.process(transfer(2))
+    assert first["actions"] == [{"type":"FREEZE","account_id":"A-1"}]
+    assert state.process(transfer(3))["reason_codes"] == ["ACCOUNT_FROZEN"]
+    state.process(event(4,"SALARY_CREDIT",account_id="A-1",amount=50))
+    assert state.balances["A-1"] == 150
+
+def test_features_and_strict_comparison():
+    state = night("APPROVE")
+    state.process(event(2,"LOGIN",customer={"id":"C-1"},device_id="D",success=False))
+    state.process(event(3,"SIM_SWAP",customer={"id":"C-1"}))
+    current = transfer(4)
+    assert fact("f.failed_logins_45m",current,state) == 1
+    assert fact("f.mins_since_sim_swap",current,state) == 1
+    assert fact("counterparty.is_new",current,state) is True
+    assert fact("txn.amount_pct_of_monthly_avg",current,state) == 60
+    assert compare({"fact":"counterparty.is_new","op":"eq","value":1},{},current,state) is False
+    assert compare({"fact":"does.not.exist","op":"neq","value":1},{},current,state) is False
+
+def test_invalid_does_not_advance():
+    state = night()
+    state.config["night_start"] = BASE.isoformat(timespec="seconds")
+    state.config["night_end"] = (BASE+timedelta(hours=5)).isoformat(timespec="seconds")
+    state.config["gap_timeout_ms"] = 1500
+    state.config["rules"] = {"default":{"decision":"APPROVE","reason":"NONE"},"rules":[],"version":"R"}
+    bad = transfer(2,0)
+    try: validate(bad,{"test":state})
+    except BadEvent as exc: assert exc.code == "INVALID_FIELD"
+    else: assert False
+    assert state.next_seq == 2

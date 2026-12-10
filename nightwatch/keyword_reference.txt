@@ -1,0 +1,310 @@
+PAGE 9
+BYTECITY | AIHackathon·RUETCSEFest2K27 KeywordTable
+1.8 When a ruleset cannot be compiled: 422
+Success. AnswertheplainACKofProblemStatement §8. Howyourepresentthecompiledrulesinsideyour
+serviceisuptoyou;onlytheanswerstheyproducearegraded.
+Failure. Ifyoucannotcompilearuleset,answer422 {"error":"COMPILATION_FAILED"}. Theeventstilltakes
+its seq’s turn, and a duplicate of it gets the same 422. After a failed SESSION_START the night exists with its
+configandaccountsbutnorules: everyeventthatreachestheruleenginegetstheruleset’sdefault. After
+afailedRULES_UPDATEthepreviousrulesetstaysinforce.
+What it costs. The expected answer is always the ACK, so a 422 fails that event’s checks, and every later
+answer is graded against the correct rules. A wrong or missing translation therefore costs marks through
+wrongdecisionsandwrongfacts,oneveryeventittouches.
+Compilingcountstowardsthe8-secondlimitofthatrequest.
+02 KEYWORD TABLE
+Every keyword a rule can use, and what it means. Link each phrase of a rule’s text to one row, and use the
+keywordinyourcompiledruleandinfacts. Arulecanonlyusewhatthistabledefines(Section1.6,item5).
+Event types
+Keyword Plainname Meaning
+LOGIN login Thecustomertriedtologin,onadevice,fromaplace;
+successsayswhetheritworked.
+DEVICE_CHANGE devicechange Thecustomermovedtheaccountfromanolddevicetoa
+newone.
+SIM_SWAP SIMswap Thecustomer’sSIMcardwasreplaced.
+PASSWORD_RESET passwordreset Thecustomer’spasswordwasreset,byamethodsuchas
+SMS_OTPorCALL_CENTER.
+BENEFICIARY_ADD beneficiaryadd Thecustomersavedanewpayee(beneficiary).
+TRANSFER transfer Moneysentfromthecustomer’saccounttoapayeeac-
+count,atthisbankoranother,overarail.
+MFS_CASHOUT MFScash-out Cashtakenoutofthecustomer’saccountthroughamobile
+financialservicesagent.
+CARD_TXN cardpayment Apaymentwiththecustomer’scardatamerchant,online
+oratapointofsale.
+BILL_PAY billpayment Abillpaidfromthecustomer’saccount(electricity,gas,...).
+SALARY_CREDIT salarycredit Salarypaidintothecustomer’saccount.
+REMITTANCE_IN incomingremit- Moneysentintothecustomer’saccountfromabroad.
+tance
+ANALYST_VERDICT analystverdict Thebank’sanalysts’verdict(FRAUDorLEGIT)onanear-
+lierevent.
+RULELANGUAGE 9/16 WANTEDLEVEL:SHIPPED
+
+PAGE 10
+BYTECITY | AIHackathon·RUETCSEFest2K27 KeywordTable
+Event fields
+Readfromthecurrentevent. Afieldtheeventdoesnothaveismissing.
+Keyword Meaning
+event.type Theeventtype,oneoftheeventtypesabove.
+event.amount TheamountinwholeTaka(moneyevents).
+event.account_id Thecustomer’sownaccountatthebank(moneyevents).
+event.customer.id Thecustomer.
+event.customer.segment Thecustomer’ssegment: STUDENT,SALARIED,BUSINESS,EL-
+DERLY,EXPAT_FAMILYorGENERAL.
+event.customer.age_band Thecustomer’sageband: 18-25,26-35,36-45,46-59or60+.
+event.customer.account_age_days Dayssincethecustomer’saccountwasopened.
+event.customer.last_active_days Dayssincethecustomerwaslastactivebeforetonight.
+event.customer.avg_monthly_out Thecustomer’saveragemonthlyoutgoingamountinTaka.
+event.customer.home_geo Thecustomer’susualcityordistrict.
+event.geo Wherethiseventwasmade(transfer,MFScash-out,login).
+event.device_id Thedeviceused(transfer,login,passwordreset).
+event.rail Thetransferrail: NPSB,BEFTN,RTGSorINTERNAL.
+event.memo FreetextthecustomerwroteonatransferorMFScash-out;maybe
+absentornull.
+event.counterparty.account_id Thepayee’saccount(transfer).
+event.counterparty.bank Thepayee’sbank(transfer).
+event.counterparty.name Thepayee’sname(transfer).
+event.counterparty.first_seen Thedatethiscustomerfirstpaidthispayee,ornullifnever(trans-
+fer).
+event.agent_id TheMFSagentwhopaidthecashout.
+event.card_id Thecardused(cardpayment).
+event.merchant.id Themerchant(cardpayment).
+event.merchant.category Whatthemerchantsells,e.g. GROCERY(cardpayment).
+event.merchant.country Themerchant’scountry,e.g. BD(cardpayment).
+event.entry_mode Howthecardwasused: ONLINEorPOS.
+event.biller_category Whatkindofbill,e.g. ELECTRICITY(billpayment).
+event.source Whopaidthesalary(salarycredit).
+event.source_country Wheretheremittancecamefrom(incomingremittance).
+event.success Whethertheloginworked(login).
+event.old_device_id Thedevicebeforethechange(devicechange).
+event.new_device_id Thedeviceafterthechange(devicechange).
+event.method Howthepasswordwasreset,e.g. SMS_OTPorCALL_CENTER
+(passwordreset).
+event.beneficiary.account_id Theaccountsavedasapayee(beneficiaryadd).
+event.beneficiary.bank Thesavedpayee’sbank(beneficiaryadd).
+event.beneficiary.name Thesavedpayee’sname(beneficiaryadd).
+RULELANGUAGE 10/16 WANTEDLEVEL:SHIPPED
+
+PAGE 11
+BYTECITY | AIHackathon·RUETCSEFest2K27 KeywordTable
+Keyword Meaning
+event.ref_seq Theseqoftheearliereventtheverdictisabout(analystverdict).
+event.verdict FRAUDorLEGIT(analystverdict).
+Built-in facts
+Keyword Meaning
+account.balance Whatthecustomercouldstillspendfromaccount_idjust
+beforethisevent. Money-outeventsonly.
+txn.hour ThehouraclockinDhakashowedwhentheeventhap-
+pened,0-23. Money-outeventsonly.
+txn.geo_is_home Whethergeoisexactlycustomer.home_geo. Money-out
+eventsthatcarryageo;missingontheothers.
+txn.amount_pct_of_monthly_avg floor(amountx100/max(1,avg_monthly_out)). Money-out
+eventsonly.
+counterparty.is_new Whetherthisisatransfertoapayeethiscustomerhasnever
+paidbefore: first_seenisnull. Transfersonly;missingon
+everyotherevent.
+counterparty.first_seen_days Howmanydaysago,countedonacalendarinDhaka,the
+customerfirstpaidthispayee. Missingiffirst_seenisnull.
+Transfersonly.
+counterparty.confirmed_fraud Whetherthebank’sanalystshaveconfirmedthispayeeasa
+fraudster(aFRAUDverdictonanearliertransfertoit). Trans-
+fersonly.
+counterparty.mins_since_beneficiary_add Fullminutesthathadpassed,whenthiseventhap-
+pened,sincethiscustomerlastaddedthispayee
+asabeneficiary(beneficiary.account_idequalto
+counterparty.account_id). Missingifnever. Transfersonly.
+Features
+A keyword with {N} stands for one feature per listed window: f.out_count_{N}m with N = 10 is the keyword
+f.out_count_10m.
+Keyword Meaning
+f.agents_90m Numberofdifferentvaluesofevent.agent_id(valuesofdifferenttypes
+differ)amongtheearlierMFScash-outs(MFS_CASHOUT)ofthesameac-
+count(account_id),whosetimeisinthe90minutesbeforethisevent
+(bothendsofthewindowincluded). Thecurrenteventalsocountsifit
+qualifies. 0ifnone.
+f.bills_20m Numberofearlierbillpayments(BILL_PAY)ofthesameaccount
+(account_id),whosetimeisinthe20minutesbeforethisevent(both
+endsofthewindowincluded). Thecurrenteventdoesnotcount. 0if
+none.
+f.card_30m Numberofearliercardpayments(CARD_TXN)ofthesamecard(card_id),
+whosetimeisinthe30minutesbeforethisevent(bothendsofthewin-
+dowincluded). Thecurrenteventdoesnotcount. 0ifnone.
+RULELANGUAGE 11/16 WANTEDLEVEL:SHIPPED
+
+PAGE 12
+BYTECITY | AIHackathon·RUETCSEFest2K27 KeywordTable
+Keyword Meaning
+f.card_cnt_5m Numberofearliercardpayments(CARD_TXN)ofthesamecard(card_id),
+whosetimeisinthe5minutesbeforethisevent(bothendsofthewin-
+dowincluded). Thecurrenteventdoesnotcount. 0ifnone.
+f.card_count_10m Numberofearliercardpayments(CARD_TXN)ofthesamecard(card_id),
+whosetimeisinthe10minutesbeforethisevent(bothendsofthewin-
+dowincluded). Thecurrenteventdoesnotcount. 0ifnone.
+f.card_max_120m Largestevent.amountamongtheearliercardpayments(CARD_TXN)of
+thesamecard(card_id),whosetimeisinthe120minutesbeforethis
+event(bothendsofthewindowincluded). Thecurrenteventalsocounts
+ifitqualifies. Missingifnone.
+f.card_max_30m Largestevent.amountamongtheearliercardpayments(CARD_TXN)of
+thesamecard(card_id),whosetimeisinthe30minutesbeforethis
+event(bothendsofthewindowincluded). Thecurrenteventdoesnot
+count. Missingifnone.
+f.card_txn_15m Numberofearliercardpayments(CARD_TXN)ofthesamecard(card_id),
+whosetimeisinthe15minutesbeforethisevent(bothendsofthewin-
+dowincluded). Thecurrenteventdoesnotcount. 0ifnone.
+f.cash_count_60m NumberofearlierMFScash-outs(MFS_CASHOUT)ofthesamecustomer
+(customer.id),whosetimeisinthe60minutesbeforethisevent(both
+endsofthewindowincluded). Thecurrenteventdoesnotcount. 0if
+none.
+f.cash_max_45m Largestevent.amountamongtheearlierMFScash-outs(MFS_CASHOUT)
+ofthesameaccount(account_id),whosetimeisinthe45minutesbe-
+forethisevent(bothendsofthewindowincluded). Thecurrentevent
+doesnotcount. Missingifnone.
+f.cashouts_10m NumberofearlierMFScash-outs(MFS_CASHOUT)ofthesameaccount
+(account_id),whosetimeisinthe10minutesbeforethisevent(both
+endsofthewindowincluded). Thecurrenteventdoesnotcount. 0if
+none.
+f.cp_senders_30m Numberofdifferentvaluesofevent.account_id(valuesofdifferent
+typesdiffer)amongtheearliertransfers(TRANSFER)ofthesamepayee
+account(counterparty.account_id),whosetimeisinthe30minutes
+beforethisevent(bothendsofthewindowincluded). Thecurrentevent
+alsocountsifitqualifies. 0ifnone.
+f.cust_amt_60m Sumofevent.amountovertheearliertransfersorlogins(TRANSFER,
+LOGIN)ofthesamecustomer(customer.id),whosetimeisinthe60min-
+utesbeforethisevent(bothendsofthewindowincluded);eventswithout
+event.amountareskipped. Thecurrenteventdoesnotcount. 0ifnone.
+f.dev_big_60m NumberofearliertransfersorMFScash-outs(TRANSFER,MFS_CASHOUT)
+ofthesamedevice(device_id)whoseevent.amountisatleast10000,
+whosetimeisinthe60minutesbeforethisevent(bothendsofthewin-
+dowincluded). Thecurrenteventdoesnotcount. 0ifnone.
+f.dev_fail_30m Numberofearlierlogins(LOGIN)ofthesamedevice(device_id)whose
+event.successequalsfalse,whosetimeisinthe30minutesbeforethis
+event(bothendsofthewindowincluded). Thecurrenteventdoesnot
+count. 0ifnone.
+RULELANGUAGE 12/16 WANTEDLEVEL:SHIPPED
+
+PAGE 13
+BYTECITY | AIHackathon·RUETCSEFest2K27 KeywordTable
+Keyword Meaning
+f.dev_people_60m Numberofdifferentvaluesofevent.customer.id(valuesofdifferent
+typesdiffer)amongtheearlierloginsortransfers(LOGIN,TRANSFER)of
+thesamedevice(device_id),whosetimeisinthe60minutesbeforethis
+event(bothendsofthewindowincluded). Thecurrenteventdoesnot
+count. 0ifnone.
+f.devices_60m Numberofdifferentvaluesofevent.device_id(valuesofdifferent
+typesdiffer)amongtheearlierlogins(LOGIN)ofthesamecustomer
+(customer.id),whosetimeisinthe60minutesbeforethisevent(both
+endsofthewindowincluded). Thecurrenteventdoesnotcount. 0if
+none.
+f.failed_25m Numberofearlierlogins(LOGIN)ofthesamecustomer(customer.id)
+whoseevent.successequalsfalse,whosetimeisinthe25minutesbe-
+forethisevent(bothendsofthewindowincluded). Thecurrentevent
+doesnotcount. 0ifnone.
+f.failed_logins_{N}m Numberofearlierlogins(LOGIN)ofthesamecustomer(customer.id)
+whoseevent.successequalsfalse,whosetimeisintheNminutesbe-
+forethisevent(bothendsofthewindowincluded). Thecurrentevent
+doesnotcount. 0ifnone. Nis20,30,45or60;nootherwindowisde-
+fined.
+f.last_memo Theevent.memoofthelatestearliereventamongthetransfers
+(TRANSFER)ofthesameaccount(account_id). Missingifthereisnone,
+orifthateventhasnoevent.memo.
+f.last_out_memo Theevent.memoofthelatestearliereventamongthetransfersorMFS
+cash-outs(TRANSFER,MFS_CASHOUT)ofthesameaccount(account_id).
+Missingifthereisnone,orifthateventhasnoevent.memo.
+f.last_reset_method Theevent.methodofthelatestearliereventamongthepasswordresets
+(PASSWORD_RESET)ofthesamecustomer(customer.id). Missingifthere
+isnone,orifthateventhasnoevent.method.
+f.mins_since_device_change Wholeminutes,roundeddown,fromthelatestearliereventamongthe
+devicechanges(DEVICE_CHANGE)ofthesamecustomer(customer.id)to
+thisevent. Missingifthereisnone.
+f.mins_since_fail Wholeminutes,roundeddown,fromthelatestearliereventamong
+thelogins(LOGIN)ofthesamecustomer(customer.id)whose
+event.successequalsfalsetothisevent. Missingifthereisnone.
+f.mins_since_login Wholeminutes,roundeddown,fromthelatestearliereventamong
+thelogins(LOGIN)ofthesamecustomer(customer.id)whose
+event.successequalstruetothisevent. Missingifthereisnone.
+f.mins_since_out Wholeminutes,roundeddown,fromthelatestearliereventamongthe
+transfers,MFScash-outs,cardpaymentsorbillpayments(TRANSFER,
+MFS_CASHOUT,CARD_TXN,BILL_PAY)ofthesameaccount(account_id)to
+thisevent. Missingifthereisnone.
+f.mins_since_reset Wholeminutes,roundeddown,fromthelatestearliereventamongthe
+passwordresets(PASSWORD_RESET)ofthesamecustomer(customer.id)
+tothisevent. Missingifthereisnone.
+f.mins_since_sim_swap Wholeminutes,roundeddown,fromthelatestearliereventamongthe
+SIMswaps(SIM_SWAP)ofthesamecustomer(customer.id)tothisevent.
+Missingifthereisnone.
+RULELANGUAGE 13/16 WANTEDLEVEL:SHIPPED
+
+PAGE 14
+BYTECITY | AIHackathon·RUETCSEFest2K27 KeywordTable
+Keyword Meaning
+f.new_device Theevent.new_device_idofthelatestearliereventamongthedevice
+changes(DEVICE_CHANGE)ofthesamecustomer(customer.id). Missing
+ifthereisnone,orifthateventhasnoevent.new_device_id.
+f.out_cnt_60m Numberofearliertransfers,MFScash-outs,cardpaymentsorbillpay-
+ments(TRANSFER,MFS_CASHOUT,CARD_TXN,BILL_PAY)ofthesameaccount
+(account_id),whosetimeisinthe60minutesbeforethisevent(both
+endsofthewindowincluded). Thecurrenteventdoesnotcount. 0if
+none.
+f.out_count_{N}m Numberofearliertransfers,MFScash-outs,cardpaymentsorbillpay-
+ments(TRANSFER,MFS_CASHOUT,CARD_TXN,BILL_PAY)ofthesameac-
+count(account_id),whosetimeisintheNminutesbeforethisevent
+(bothendsofthewindowincluded). Thecurrenteventdoesnotcount.
+0ifnone. Nis10,15,20,25or30;nootherwindowisdefined.
+f.out_new_sum_90m Sumofevent.amountovertheearliertransfers(TRANSFER)ofthesame
+account(account_id)whoseevent.counterparty.first_seenismissing
+ornull,whosetimeisinthe90minutesbeforethisevent(bothendsof
+thewindowincluded);eventswithoutevent.amountareskipped. The
+currenteventdoesnotcount. 0ifnone.
+f.out_sum_30m_inc Sumofevent.amountovertheearliertransfers,MFScash-outs,card
+paymentsorbillpayments(TRANSFER,MFS_CASHOUT,CARD_TXN,BILL_PAY)
+ofthesameaccount(account_id),whosetimeisinthe30minutes
+beforethisevent(bothendsofthewindowincluded);eventswithout
+event.amountareskipped. Thecurrenteventalsocountsifitqualifies.
+0ifnone.
+f.out_sum_{N}m Sumofevent.amountovertheearliertransfers,MFScash-outs,card
+paymentsorbillpayments(TRANSFER,MFS_CASHOUT,CARD_TXN,BILL_PAY)
+ofthesameaccount(account_id),whosetimeisintheNminutes
+beforethisevent(bothendsofthewindowincluded);eventswithout
+event.amountareskipped. Thecurrenteventdoesnotcount. 0ifnone.
+Nis15,30,60or90;nootherwindowisdefined.
+f.payers_60m Numberofdifferentvaluesofevent.account_id(valuesofdifferent
+typesdiffer)amongtheearliertransfers(TRANSFER)ofthesamepayee
+account(counterparty.account_id),whosetimeisinthe60minutes
+beforethisevent(bothendsofthewindowincluded). Thecurrentevent
+doesnotcount. 0ifnone.
+f.senders_15m Numberofdifferentvaluesofevent.account_id(valuesofdifferent
+typesdiffer)amongtheearliertransfers(TRANSFER)ofthesamepayee
+account(counterparty.account_id),whosetimeisinthe15minutes
+beforethisevent(bothendsofthewindowincluded). Thecurrentevent
+alsocountsifitqualifies. 0ifnone.
+f.senders_to_cp_60m Numberofdifferentvaluesofevent.account_id(valuesofdifferent
+typesdiffer)amongtheearliertransfers(TRANSFER)ofthesamepayee
+account(counterparty.account_id),whosetimeisinthe60minutes
+beforethisevent(bothendsofthewindowincluded). Thecurrentevent
+alsocountsifitqualifies. 0ifnone.
+f.small_card_10m Numberofearliercardpayments(CARD_TXN)ofthesamecard(card_id)
+whoseevent.amountisatmost100,whosetimeisinthe10minutes
+beforethisevent(bothendsofthewindowincluded). Thecurrentevent
+doesnotcount. 0ifnone.
+RULELANGUAGE 14/16 WANTEDLEVEL:SHIPPED
+
+PAGE 15
+BYTECITY | AIHackathon·RUETCSEFest2K27 KeywordTable
+Keyword Meaning
+f.tr_max_60m Largestevent.amountamongtheearliertransfers(TRANSFER)ofthe
+sameaccount(account_id),whosetimeisinthe60minutesbeforethis
+event(bothendsofthewindowincluded). Thecurrenteventdoesnot
+count. Missingifnone.
+Outcome words
+Keyword Saidas
+APPROVE “approve”
+HOLD “hold”
+DECLINE “decline”
+ACCOUNT_TAKEOVER “accounttakeover”
+MULE_ACTIVITY “muleactivity”
+SOCIAL_ENGINEERING_SCAM “socialengineeringscam”
+CARD_TESTING “cardtesting”
+DORMANT_REACTIVATION “dormantreactivation”
+NONE “nofraudreason”
+freeze “freezetheaccount”
+stop “don’tcheckanyfurtherrules”
+continue “keepcheckingtherest”
+RULELANGUAGE 15/16 WANTEDLEVEL:SHIPPED
