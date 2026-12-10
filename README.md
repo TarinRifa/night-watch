@@ -18,7 +18,7 @@ For local use, put your replacement key after `GEMINI_API_KEY=` in the private `
 
 ## Deploy
 
-The Dockerfile runs one Uvicorn worker and honors the host's `PORT`. Import this repository as a Docker web service on Render using `render.yaml`, or build the same Dockerfile on another HTTPS host. Set `GEMINI_API_KEY` in the host's secret settings and optionally set `GEMINI_MODEL`. Check `/health`, replay Night 0, and keep the service running through the required evaluation period. Do not use multiple workers or replicas: session state is process memory. A restart loses active nights.
+The Dockerfile runs one Uvicorn worker and honors the host's `PORT`. Import this repository as a Render Blueprint using `render.yaml`, or build the same Dockerfile on another HTTPS host. The Blueprint selects one paid `0.5c-512mb` instance in Singapore. Set `GEMINI_API_KEY` in the host's secret settings and optionally set `GEMINI_MODEL`. Check `/health`, replay Night 0, and keep the service running through the required evaluation period. Do not use multiple workers or replicas: session state is process memory. A restart loses active nights.
 
 ## Design
 

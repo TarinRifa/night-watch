@@ -2,7 +2,9 @@ services:
   - type: web
     name: night-watch
     runtime: docker
-    plan: starter
+    plan: 0.5c-512mb
+    region: singapore
+    numInstances: 1
     healthCheckPath: /health
     envVars:
       - key: GEMINI_API_KEY
