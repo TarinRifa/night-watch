@@ -34,6 +34,14 @@ app.mount("/console", StaticFiles(directory=Path(__file__).parent.parent / "fron
 async def home():
     return RedirectResponse("/console/")
 
+@app.on_event("startup")
+async def warm_up():
+    # The first Gemini call is ~5 s cold, ~1 s once the shared prompt is cached; pay it before the first night.
+    async def run():
+        try: await compiler._gemini("Hold any transfer of 10000 Taka or more for the analysts as a social engineering scam, and keep checking the rest.")
+        except Exception: pass
+    asyncio.create_task(run())
+
 @app.get("/health")
 async def health():
     return {"status":"ok"}
