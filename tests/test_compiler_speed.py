@@ -14,10 +14,11 @@ def ruleset(*texts):
 def fake(c, script):
     """Replace the Gemini call: script(text, call_number) -> awaitable answer."""
     calls = []
-    async def gemini(text, timeout=7.0):
-        calls.append(text)
+    c.used_keys = []
+    async def gemini(text, timeout=7.0, key=0):
+        calls.append(text); c.used_keys.append(key % len(c.keys))
         return await asyncio.wait_for(script(text, len(calls)), timeout)
-    c.key = "test"; c._gemini = gemini
+    c.keys = ["key-1", "key-2"]; c._gemini = gemini
     return calls
 
 def test_rule_text_compiled_once_across_rulesets_and_concurrent_nights():
@@ -41,6 +42,7 @@ def test_slow_call_gets_a_backup_request():
         t = time.time()
         result = await c.compile(ruleset(A))
         assert time.time() - t < 1 and len(calls) == 2 and result["rules"][0]["when"] == WHEN
+        assert c.used_keys == [0, 1], c.used_keys  # the backup goes to the second key's quota
     try: asyncio.run(run())
     finally: comp.HEDGE_AFTER = 2.5
 
@@ -52,7 +54,7 @@ def test_failed_call_is_retried_and_failures_are_not_cached():
             return {"when": WHEN}
         calls = fake(c, answer)
         assert (await c.compile(ruleset(A)))["rules"][0]["then"]["decision"] == "HOLD"
-        assert len(calls) == 2
+        assert len(calls) == 2 and c.used_keys == [0, 1], c.used_keys  # the retry uses the other key
     asyncio.run(run())
 
 def test_keep_warm_calls_gemini_repeatedly():
@@ -63,6 +65,6 @@ def test_keep_warm_calls_gemini_repeatedly():
         calls = fake(c, answer)
         task = asyncio.create_task(c.keep_warm())
         await asyncio.sleep(0.18); task.cancel()
-        assert len(calls) >= 3
+        assert len(calls) >= 4 and set(c.used_keys) == {0, 1}  # both keys stay warm
     try: asyncio.run(run())
     finally: comp.WARM_EVERY = 240

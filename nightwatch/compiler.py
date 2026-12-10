@@ -83,7 +83,9 @@ class RuleCompiler:
         self.cache = {}
         self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.key = os.getenv("GEMINI_API_KEY")
-        self.client = None
+        # Optional second key from another Google project: its own quota, used for backup and retry calls.
+        self.keys = [k for k in (self.key, os.getenv("GEMINI_API_KEY_2")) if k]
+        self.clients = {}
         self.conditions = {}  # rule text -> compiled condition (successes only)
         self.inflight = {}    # rule text -> compile task in progress
 
@@ -119,20 +121,22 @@ class RuleCompiler:
         # Retry once (Gemini returns 503 under load, or a malformed condition) while time remains.
         loop = asyncio.get_running_loop()
         deadline = loop.time() + 7.2
+        attempt = 0
         while True:
-            try: return await self._hedged(text, deadline - loop.time())
+            try: return await self._hedged(text, deadline - loop.time(), first=attempt)
             except CompilationFailed:
+                attempt += 1
                 if deadline - loop.time() < 1.5: raise
 
-    async def _hedged(self, text, timeout):
+    async def _hedged(self, text, timeout, first=0):
         """Ask Gemini; if no answer after 2.5 s, ask again in parallel and take the first valid condition."""
         loop = asyncio.get_running_loop()
         end = loop.time() + timeout
-        tasks = [asyncio.create_task(self._gemini(text, timeout))]
+        tasks = [asyncio.create_task(self._gemini(text, timeout, key=first))]
         try:
             await asyncio.wait(tasks, timeout=min(HEDGE_AFTER, timeout))
             if not tasks[0].done() and end - loop.time() > 1.0:
-                tasks.append(asyncio.create_task(self._gemini(text, end - loop.time())))
+                tasks.append(asyncio.create_task(self._gemini(text, end - loop.time(), key=first + 1)))
             for next_done in asyncio.as_completed(tasks, timeout=max(0.01, end - loop.time())):
                 try:
                     answer = await next_done
@@ -150,16 +154,18 @@ class RuleCompiler:
     async def keep_warm(self):
         """Gemini answers in ~1 s while its copy of our long prompt is cached, ~5 s cold; keep it cached."""
         while True:
-            if self.key:
-                try: await self._gemini(WARM_TEXT, 7.0)
+            for key in range(len(self.keys)):
+                try: await self._gemini(WARM_TEXT, 7.0, key=key)
                 except CompilationFailed: pass
             await asyncio.sleep(WARM_EVERY)
 
-    async def _gemini(self, text, timeout=7.0):
-        if not self.key: raise CompilationFailed()
-        if self.client is None:
+    async def _gemini(self, text, timeout=7.0, key=0):
+        if not self.keys: raise CompilationFailed()
+        api_key = self.keys[key % len(self.keys)]
+        if api_key not in self.clients:
             from google import genai
-            self.client = genai.Client(api_key=self.key)
+            self.clients[api_key] = genai.Client(api_key=api_key)
+        client = self.clients[api_key]
         reference = (Path(__file__).parent / "keyword_reference.txt").read_text(encoding="utf-8")
         prompt = ("Translate the bank's spoken fraud rule into the exact condition language. "
                   "Return a JSON object with when (recursive all/any/not or fact/op/value), then "
@@ -168,7 +174,7 @@ class RuleCompiler:
                   "No extra conditions. Allowed facts: " + ", ".join(sorted(KEYWORDS)) +
                   ". Allowed operators: " + ", ".join(sorted(OPS)) + ". Readable keyword guide: " + HINTS + ". Official keyword definitions: " + reference + ". Rule: " + text)
         try:
-            response = await asyncio.wait_for(self.client.aio.models.generate_content(
+            response = await asyncio.wait_for(client.aio.models.generate_content(
                 model=self.model, contents=prompt,
                 config={"response_mime_type":"application/json", "temperature":0,
                         "max_output_tokens":1024,
@@ -176,4 +182,5 @@ class RuleCompiler:
                         "thinking_config":{"thinking_level":"minimal"}}), timeout=timeout)
             return json.loads(response.text)
         except Exception as exc:
+            print(f"gemini key {key % len(self.keys) + 1} failed: {type(exc).__name__}: {str(exc)[:160]}", flush=True)
             raise CompilationFailed() from exc
